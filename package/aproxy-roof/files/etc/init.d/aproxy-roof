@@ -1,0 +1,37 @@
+#!/bin/sh /etc/rc.common
+# Служба Aproxy Roof. Xray запускает roofd.uc
+
+START=95
+STOP=05
+USE_PROCD=1
+
+start_service() {
+	mkdir -p /var/run/aproxy-roof
+	# Обновление прервалось: вернуть прежние файлы
+	if [ -f /usr/lib/aproxy-roof/prev/.job ] && ! ubus call service list '{"name":"aproxy-roof-update"}' | grep -q '"running": true'; then
+		/usr/share/aproxy-roof/recover.sh
+	fi
+	procd_open_instance
+	procd_set_param command /usr/bin/ucode /usr/share/aproxy-roof/roofd.uc
+	procd_set_param respawn 3600 5 0
+	procd_set_param stderr 1
+	procd_set_param term_timeout 10
+	procd_close_instance
+}
+
+reload_service() {
+	procd_send_signal aproxy-roof '*' HUP
+}
+
+service_triggers() {
+	procd_add_reload_trigger aproxy-roof
+}
+
+stop_service() {
+	# На случай, если службу убили
+	/usr/share/aproxy-roof/net-down.sh
+}
+
+service_stopped() {
+	/usr/share/aproxy-roof/net-down.sh
+}

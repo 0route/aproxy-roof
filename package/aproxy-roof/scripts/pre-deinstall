@@ -1,0 +1,5 @@
+#!/bin/sh
+/etc/init.d/aproxy-roof disable
+/etc/init.d/aproxy-roof stop
+/usr/share/aproxy-roof/net-down.sh
+exit 0

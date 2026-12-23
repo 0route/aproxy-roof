@@ -1,0 +1,151 @@
+[
+ {
+  "remarks": "тест",
+  "log": {
+   "access": "/tmp/x"
+  },
+  "api": {
+   "tag": "api",
+   "services": [
+    "StatsService"
+   ]
+  },
+  "stats": {},
+  "dns": {
+   "servers": [
+    "https://dns.example/dns-query",
+    {
+     "address": "localhost",
+     "domains": [
+      "geosite:private"
+     ]
+    }
+   ],
+   "tag": "dns-in"
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "protocol": "socks"
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "protocol": "http"
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "direct",
+    "protocol": "freedom"
+   },
+   {
+    "tag": "proxy-1",
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "n1.example",
+       "port": 443,
+       "users": [
+        {
+         "id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+         "encryption": "none"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "raw",
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "n1.example"
+     }
+    }
+   },
+   {
+    "tag": "proxy-2",
+    "protocol": "vless",
+    "settings": {
+     "address": "45.90.1.11",
+     "port": 443,
+     "id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+     "encryption": "none"
+    },
+    "streamSettings": {
+     "network": "raw",
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "n1.example"
+     }
+    }
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "burstObservatory": {
+   "subjectSelector": [
+    "proxy"
+   ],
+   "pingConfig": {
+    "destination": "http://probe.example/generate_204",
+    "interval": "30s",
+    "sampling": 2,
+    "timeout": "5s"
+   }
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "balancers": [
+    {
+     "tag": "auto",
+     "selector": [
+      "proxy"
+     ],
+     "strategy": {
+      "type": "leastPing"
+     },
+     "fallbackTag": "proxy-1"
+    }
+   ],
+   "rules": [
+    {
+     "inboundTag": [
+      "dns-in"
+     ],
+     "balancerTag": "auto"
+    },
+    {
+     "ip": [
+      "geoip:private"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "inboundTag": [
+      "socks",
+      "http"
+     ],
+     "domain": [
+      "domain:vpn.example"
+     ],
+     "balancerTag": "auto"
+    },
+    {
+     "domain": [
+      "geosite:youtube"
+     ],
+     "balancerTag": "auto"
+    },
+    {
+     "network": "tcp,udp",
+     "outboundTag": "direct"
+    }
+   ]
+  }
+ }
+]

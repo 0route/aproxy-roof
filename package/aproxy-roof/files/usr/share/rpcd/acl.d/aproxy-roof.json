@@ -1,0 +1,26 @@
+{
+	"aproxy-roof": {
+		"description": "Aproxy Roof",
+		"read": {
+			"ubus": {
+				"aproxy-roof": [
+					"status",
+					"servers"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"aproxy-roof": [
+					"set_link",
+					"unlink",
+					"set_enabled",
+					"choose",
+					"test",
+					"refresh",
+					"update"
+				]
+			}
+		}
+	}
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+. /lib/functions.sh
+group_exists aproxy-roof || group_add_next aproxy-roof
+user_exists aproxy-roof || user_add aproxy-roof "" "$(sed -n 's/^aproxy-roof:[^:]*:\([0-9]*\):.*/\1/p' /etc/group)" aproxy-roof /var/run/aproxy-roof /bin/false
+fw4 -q reload 2>/dev/null
+rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
+/etc/init.d/rpcd reload 2>/dev/null
+/etc/init.d/aproxy-roof enable
+/etc/init.d/aproxy-roof start
+exit 0

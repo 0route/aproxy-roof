@@ -1,0 +1,8 @@
+#!/bin/sh
+rm -rf /etc/aproxy-roof /var/run/aproxy-roof /usr/lib/aproxy-roof /var/run/aproxy-roof-update
+rm -f /etc/config/aproxy-roof
+sed -i '/^aproxy-roof:/d' /etc/passwd /etc/group /etc/shadow
+fw4 -q reload 2>/dev/null
+rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
+/etc/init.d/rpcd reload 2>/dev/null
+exit 0

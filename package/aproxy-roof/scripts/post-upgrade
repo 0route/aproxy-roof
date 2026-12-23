@@ -1,0 +1,7 @@
+#!/bin/sh
+fw4 -q reload 2>/dev/null
+rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache
+/etc/init.d/rpcd reload 2>/dev/null
+/etc/init.d/aproxy-roof enable
+/etc/init.d/aproxy-roof restart
+exit 0
