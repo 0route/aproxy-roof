@@ -8,7 +8,7 @@ A VPN client for OpenWrt routers. It takes its settings from a subscription link
 
 The subscription defines which sites go through the VPN and which go directly. If the servers are unreachable, traffic goes directly until the connection is back. You can have the internet blocked or switched to another connection instead.
 
-![Aproxy Roof page in the router web interface](docs/screenshot-en.png)
+![Aproxy Roof page in the router web interface](docs/overview-en.png)
 
 ## Requirements
 
@@ -32,6 +32,10 @@ Then open Services, Aproxy Roof in the router web interface and paste the subscr
 ## Rules and settings
 
 All of this is optional. See the Rules and Settings tabs.
+
+![Rules tab](docs/rules-en.png)
+
+![Settings tab](docs/settings-en.png)
 
 **Your rules** send websites and addresses through the VPN, directly, through the provider past the direct route, or block them. They are checked from top to bottom, before the subscription rules. One entry per line:
 
