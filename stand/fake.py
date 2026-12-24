@@ -111,7 +111,8 @@ class Panel:
     def __init__(self, files):
         self.files = files            # папка aproxy.net
         self.down = False
-        self.sub = '[]'
+        self.from_ip = {}             # кто что скачивал
+        self.sub, self.routing = '[]', None
         self.sub_headers, self.paths = {}, []
         # active, expired, gone, bad, off
         self.panel, self.token, self.places, self.hwids = 'active', 'secret-link-1', 2, {'phone'}
@@ -123,6 +124,7 @@ class Panel:
         ready = path.endswith('/json'); path = path.removesuffix('/json')
         hw = self.sub_headers.get('x-hwid', '')
         out = {'x-hwid-active': 'true', 'Profile-Update-Interval': '2', 'Subscription-Userinfo': f'upload=0; download=5; total=0; expire={1700000000 if self.panel == "expired" else self.panel_expire}'}
+        if self.routing: out['routing'] = self.routing
         if self.panel == 'off': return 502, b'', {}
         if self.panel == 'gone' or path != '/s/' + self.token: return 404, b'', {}
         if not re.fullmatch(r'[a-zA-Z0-9=-]{10,64}', hw): return 404, b'', {**out, 'x-hwid-not-supported': 'true'}
@@ -140,6 +142,7 @@ class Panel:
                 if self.path.startswith('/s/'):
                     code, out, hd = panel.subscription(self.path, self.headers)
                 else:
+                    panel.from_ip.setdefault(self.path, []).append(self.client_address[0])
                     f = os.path.realpath(panel.files + self.path)
                     ok = f.startswith(panel.files + '/') and os.path.isfile(f) and not panel.down
                     code, hd = (200, {'ETag': '"%x"' % os.stat(f).st_mtime_ns}) if ok else (404, {})

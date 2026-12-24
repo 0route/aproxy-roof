@@ -1,5 +1,5 @@
-// Отклик и скорость серверов, через отдельный Xray.
-// Вход:  RUN/test.json { kind: 'ping' | 'speed', names: [имя, '@direct', '@vpn'], sub, resolvers, ipv6, direct_url, speed_url }
+// Отклик и скорость серверов, через отдельный процесс ядра.
+// Вход:  RUN/test.json { kind: 'ping' | 'speed', names: [имя, '@direct', '@vpn'], sub, resolvers, ipv6, engine, direct_url, speed_url }
 // Выход: RUN/results.json { имя: { delay (мс, 0: нет ответа), speed (бит/с, 0: не скачалось) } }
 'use strict';
 
@@ -8,7 +8,8 @@ import * as uloop from 'uloop';
 import * as ubus from 'ubus';
 import { request } from 'aproxy-roof.http';
 import { lookup } from 'aproxy-roof.resolve';
-import { RUN, XRAY, read, write, parse, parse_sub } from 'aproxy-roof.util';
+import { RUN, read, write, parse, parse_sub } from 'aproxy-roof.util';
+import { instance, save as save_config } from 'aproxy-roof.engine';
 import { PORT_PROBE, PORT_TEST, test_config, test_names } from 'aproxy-roof.xconf';
 
 const FILE = RUN + '/test-xray.json', SERVICE = 'aproxy-roof-test';
@@ -37,13 +38,12 @@ uloop.signal('SIGTERM', () => done(1));
 if (length(mine)) {
 	let doc = parse_sub(read(o.sub)), hosts = lookup(test_names(doc, mine), o.resolvers, o.ipv6);
 	let c = test_config(doc, mine, hosts, o.ipv6);
-	write(FILE, sprintf('%J', c));
-	fs.chown(FILE, 'root', 'aproxy-roof');
-	fs.chmod(FILE, 0640);
-	bus.call('service', 'set', { name: SERVICE, instances: { xray: {
-		command: [ XRAY, 'run', '-c', FILE ], env: { GOMEMLIMIT: '60MiB', GOGC: '30' },
-		user: 'aproxy-roof', group: 'aproxy-roof', no_new_privs: true,
-		jail: { name: SERVICE, ronly: true, requirejail: true, mount: { [FILE]: '0', '/etc/ssl/certs': '0' } },
+	if (!save_config(o.engine, c, FILE, { hosts, resolvers: o.resolvers, ipv6: o.ipv6, probe: PING, strict: true }))
+		done(2);
+	let core = instance(o.engine, FILE, 60), mount = core.mount;
+	delete core.mount;
+	bus.call('service', 'set', { name: SERVICE, instances: { xray: { ...core,
+		jail: { name: SERVICE, ronly: true, requirejail: true, mount },
 		stdout: false, stderr: false
 	} } });
 	let port = sprintf(':%04X 00000000:0000 0A', PORT_TEST), ready = false;

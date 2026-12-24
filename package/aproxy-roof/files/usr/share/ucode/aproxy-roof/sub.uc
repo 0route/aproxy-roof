@@ -3,7 +3,8 @@
 'use strict';
 
 import { request } from 'aproxy-roof.http';
-import { parse_sub, full } from 'aproxy-roof.util';
+import { parse_sub, parse, full } from 'aproxy-roof.util';
+import { list_url } from 'aproxy-roof.rules';
 import { pick } from 'aproxy-roof.xconf';
 
 const MAX = 1048576;
@@ -20,6 +21,22 @@ export function clean_url(url) {
 
 export function host(url) {
 	return match(url ?? '', /^https:\/\/([A-Za-z0-9.-]+)/)?.[1];
+};
+
+// Заголовок routing: ссылки на geosite.dat и geoip.dat, под которые написаны правила подписки
+//   happ://routing/onadd/<base64 от JSON>
+export function geo_links(h) {
+	let m = match(trim(h ?? ''), /^[a-z0-9]+:\/\/routing\/(add|onadd)\/([A-Za-z0-9+\/_=-]+)$/s), out = {};
+	if (!m || length(m[2]) > 65536)
+		return null;
+	let s = replace(replace(replace(m[2], /=+$/, ''), /-/g, '+'), /_/g, '/');
+	while (length(s) % 4)
+		s += '=';
+	let j = parse(b64dec(s) ?? '');
+	for (let k, v in type(j) == 'object' ? j : {})
+		if (lc(k) in [ 'geositeurl', 'geoipurl' ] && type(v) == 'string' && index(v, 'https://') == 0 && list_url(v))
+			out[substr(lc(k), 0, -3)] = v;
+	return length(out) ? out : null;
 };
 
 // cb({ status, body, expires_at, hours })
@@ -51,7 +68,7 @@ export function fetch(url, agent, dev, sec, cb, second) {
 		let e = +(match(h['subscription-userinfo'] ?? '', /expire=([0-9]+)/)?.[1] ?? 0);
 		let t = e ? gmtime(e) : null;
 		let out = {
-			body: r.body, left: null, hours: +(match(h['profile-update-interval'] ?? '', /^[0-9]+/)?.[0] ?? 0),
+			body: r.body, left: null, geo: geo_links(h.routing), hours: +(match(h['profile-update-interval'] ?? '', /^[0-9]+/)?.[0] ?? 0),
 			expires_at: t ? sprintf('%04d-%02d-%02dT%02d:%02d:%02dZ', t.year, t.mon, t.mday, t.hour, t.min, t.sec) : null
 		};
 		// total=0: без ограничения

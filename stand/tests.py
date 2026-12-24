@@ -5,7 +5,7 @@ import json, os, re, shlex, shutil, time
 def load(m):
     g = globals()
     for k in ('r', 'home', 'st', 'state', 'get', 'udp', 'quic', 'wan', 'eq', 'wait', 'direct_ok', 'net_state', 'free_mem', 'free_disk', 'rss', 'measures',
-              'test', 'subscription', 'xray', 'index', 'MIRROR', 'KEY', 'build', 'sh', 'VPN4', 'WAN4', 'HOME6', 'RUN', 'ARCH', 'SLOW', 'VER', 'ROOT', 'C'): g[k] = getattr(m, k)
+              'wg', 'test', 'subscription', 'xray', 'index', 'MIRROR', 'KEY', 'build', 'sh', 'VPN4', 'WAN4', 'HOME6', 'RUN', 'ARCH', 'SLOW', 'VER', 'ROOT', 'C'): g[k] = getattr(m, k)
     g['M'] = m; define()
 
 
@@ -22,6 +22,16 @@ def setup(out='aproxy-roof', sec=180):
     x = r(f'wget -qO /tmp/install.sh https://aproxy.net/{out}/install.sh; ROOF_URL=https://aproxy.net/{out} sh /tmp/install.sh 2>&1', False, sec); return x.returncode, x.stdout
 def checked(sec=90): wait('большая проверка', lambda: st()['checked'], sec)
 def link_url(): return 'https://sub.example/s/' + M.panel.token
+def settings(**a):
+    s = json.loads(r('ubus call aproxy-roof settings')); d = {'engine': s['engine'], 'via': s.get('via') or '', 'ports': s['ports'], 'dns': s['dns'], 'rest': s['rest'], 'skip': s['skip'], 'skip_via': s['skip_via'], 'exclude': s['exclude'], 'on_fail': s['on_fail'], 'rules': s['rules'], 'lists': [{'name': l['name'], 'url': l['url']} for l in s['lists']]}
+    return json.loads(r('ubus call aproxy-roof set_settings ' + shlex.quote(json.dumps({**d, **a}, ensure_ascii=False))))
+def tunnel(text): return json.loads(r('ubus call aproxy-roof add_tunnel ' + shlex.quote(json.dumps({'conf': text}))))
+WGCONF = '[Interface]\nPrivateKey = {b}\nAddress = 10.77.0.2/24\n[Peer]\nPublicKey = {a}\nEndpoint = 45.90.0.1:51820\nAllowedIPs = 0.0.0.0/0\n'
+def rule(action, *items, **k): return {'name': '', 'action': action, 'enabled': True, 'items': list(items), **k}
+def own(sec=60, **a):
+    """Сохранить настройки и дождаться нового конфига."""
+    eq(settings(**a), {'ok': True}); time.sleep(1); wait('настройки применены', lambda: not st()['switching'] and not st()['loading'], sec); state('on', 60)
+def blocked(host): x = home(f'curl -4 -s -m 6 http://{host}/', False); return x.returncode != 0
 def ver(): s = st(); return s['version'], s['xray_version']
 
 
@@ -67,7 +77,7 @@ def define():
         C.sub, keep = '[' + ' ' * 5000000 + ']', C.sub; eq(set_link(link_url())['error'], 'bad', 'слишком большой ответ'); C.sub = keep
         eq(st()['state'], 'unlinked'); direct_ok()
         eq(set_link('  ' + link_url() + ' '), {'ok': True}); state('on', 90); through()
-        h = C.sub_headers; assert re.fullmatch(r'owrt-[0-9a-f]{32}', h['x-hwid']), h
+        h = C.sub_headers; assert re.fullmatch(r'aproxy-roof-[0-9a-f]{32}', h['x-hwid']) and h['user-agent'] == 'AproxyRoof/' + VER['PKG_VERSION'], h
         eq((h['user-agent'], h['x-device-os'], h['x-ver-os']), ('AproxyRoof/' + VER['PKG_VERSION'], 'OpenWrt', '25.12.7')); assert h['x-device-model']
         eq(st()['expires_at'], '2027-02-01T12:00:00Z'); eq(C.paths[-1], '/s/' + C.token + '/json', 'адрес готового конфига')
         time.sleep(5)
@@ -132,6 +142,231 @@ def define():
         eq(r('ls /tmp/PWNED /tmp/keys', False).stdout, '', 'команда выполнилась'); x = r('cat /var/run/aproxy-roof/xray.json'); assert '/dev/zero' not in x and 'reverse' not in x and 'masterKeyLog' not in x
         t = time.time(); M.panel.sub = '[' + '0,' * 450000 + '0]'; refresh(); time.sleep(4); eq(st()['state'], 'on'); assert rss('roofd.uc') < 20, 'память службы'
         M.panel.sub = good; refresh(); wait('возврат', lambda: 'Зло' not in r('cat /etc/aproxy-roof/sub.json'), 120); state('on', 90); through()
+
+    def check_rules():
+        own(rules=[rule('direct', 'vpn.example'), rule('vpn', '45.90.3.2')]); eq(get('vpn.example'), WAN4, 'своё правило важнее подписки'); eq(get('direct.example'), VPN4, 'правило по адресу')
+        own(rules=[rule('vpn', 'full:vpn.example'), rule('direct', 'keyword:example')]); eq(get('vpn.example'), VPN4, 'первое правило сверху'); eq(get('direct.example'), WAN4)
+        own(rules=[rule('block', 'direct.example'), rule('block', 'vpn.example', enabled=False)]); assert blocked('direct.example'), 'не заблокирован'; eq(get('vpn.example'), VPN4, 'выключенное правило')
+        own(rules=[], rest='vpn'); eq(get('direct.example'), VPN4, 'всё через VPN'); eq(udp('45.90.3.2'), VPN4, 'UDP'); eq(home('curl -s -o /dev/null -w "%{http_code}" http://192.168.1.1/').strip(), '200', 'LuCI')
+        t = time.time(); r('killall -HUP dnsmasq'); time.sleep(6); home('dig +short @192.168.1.1 direct.example'); eq(M.dns.asked('direct.example', t + 5, '45.90.0.1'), [], 'провайдер видел запрос')
+        own(rules=[rule('vpn', 'vpn.example')], rest='direct'); eq(get('vpn.example'), VPN4); eq(get('direct.example'), WAN4); eq(udp('45.90.3.1'), WAN4, 'остальное напрямую')
+        own(rules=[], rest='sub'); through()
+
+    def check_route():
+        go = lambda h: json.loads(r("ubus -t 30 call aproxy-roof route '" + json.dumps({'host': h}) + "'"))
+        ip = {WAN4: ('direct', 'provider'), VPN4: ('vpn',)}
+        own(rules=[dict(rule('block', 'reklama.example'), name='Реклама'), rule('direct', 'vpn.example'), rule('vpn', 'direct.example', '45.90.3.2/32')], rest='sub')
+        for h in ('vpn.example', 'direct.example'): x = go(h); assert x['route'] in ip[get(h)] and x['by'] == 'own', (h, x)
+        x = go('www.reklama.example'); eq((x['route'], x['name'], x['item']), ('block', 'Реклама', 'domain:reklama.example')); eq(go('45.90.3.2')['route'], 'vpn'); eq(go('$(id)').get('error'), 'site')
+        own(rules=[]); 
+        for h in ('vpn.example', 'direct.example'): x = go(h); assert x['route'] in ip[get(h)] and x['by'] == 'sub', (h, x)
+        own(rest='direct'); x = go('vpn.example'); eq((x['route'], x['by'], get('vpn.example')), ('direct', 'rest', WAN4)); own(rest='sub')
+        eq(r('ls /var/run/aproxy-roof | grep -c route-', False).stdout.strip(), '0')
+
+    @test
+    def own_rules():
+        """свои правила: порядок, адреса, блокировка, остальной трафик, неверные записи"""
+        for a, e in (({'rules': [rule('vpn', 'a b')]}, 'item'), ({'rules': [rule('vpn', 'нет.рф')]}, 'item'), ({'rules': [rule('vpn', 'chuzhoy:ru')]}, 'item'), ({'rules': [rule('vpn')]}, 'rule'), ({'rules': [rule('root', 'a.example')]}, 'rule'),
+                     ({'lists': [{'name': '../x', 'url': 'https://x.example/a'}]}, 'list_name'), ({'lists': [{'name': 'x', 'url': "https://x.example/';id"}]}, 'list_url'), ({'via': 'lan'}, 'via'), ({'via': 'a;id'}, 'via')): eq(settings(**a).get('error'), e, str(a))
+        check_rules()
+        own(rules=[rule('vpn', 'geosite:net-takogo', 'geosite:youtube', 'geoip:telegram')]); through()   # раздела нет: остальное работает
+        x = r('uci show aproxy-roof'); assert 'geosite:youtube' in x, x
+        wait('о пропущенном разделе сказано', lambda: [x['missing'] for x in json.loads(r('ubus call aproxy-roof settings'))['stock']] == [['NET-TAKOGO']], 40)
+        # Большого раздела в пакете нет, роутер качает только его
+        own(120, rules=[dict(rule('direct', 'geosite:refilter'), name='Большой')]); wait('раздел скачан', lambda: r('ls /usr/share/aproxy-roof/geo | grep roof-_full-geosite.site.dat', False).stdout, 90); state('on', 60)
+        size = int(r('wc -c < /usr/share/aproxy-roof/geo/roof-_full-geosite.site.dat')); assert 1000000 < size < 2000000, size
+        wait('раздел в правилах', lambda: json.loads(r('ubus -t 30 call aproxy-roof route \'{"host":"rutracker.org"}\'')).get('name') == 'Большой', 60); state('on', 60)
+        own(rules=[]); wait('раздел удалён', lambda: not r('ls /usr/share/aproxy-roof/geo | grep roof-_full', False).stdout, 30)
+        check_route()
+        own(rules=[]); through()
+
+    @test
+    def sub_geo():
+        """подписка со своими геофайлами: раздел, которого нет в стандартных, скачан и работает; без файла VPN не ломается"""
+        import base64
+        d = RUN + '/www/lists/'; os.makedirs(d, exist_ok=True); P = M.panel; good = P.sub
+        entry = lambda n, b: bytes([n * 8 + 2, len(b)]) + b
+        open(d + 'their.dat', 'wb').write(entry(1, entry(1, b'TOLKO-TUT') + entry(2, b'\x08\x02' + entry(2, b'direct.example'))) + entry(1, entry(1, b'LISHNIY') + entry(2, b'\x08\x02' + entry(2, b'x.example'))))
+        s = json.loads(good)
+        for c in s: c['routing']['rules'].insert(1, {'domain': ['geosite:tolko-tut'], **({'balancerTag': 'auto'} if c['routing'].get('balancers') else {'outboundTag': 'proxy'})})
+        eq(get('direct.example'), WAN4)
+        # Ссылки на файл нет: правило пропущено, остальное работает
+        P.sub = json.dumps(s, ensure_ascii=False); refresh(); wait('подписка', lambda: 'tolko-tut' in r('cat /etc/aproxy-roof/sub.json'), 60); state('on', 90); eq((get('vpn.example'), get('direct.example')), (VPN4, WAN4))
+        P.routing = 'happ://routing/onadd/' + base64.b64encode(json.dumps({'Name': 'x', 'Geositeurl': 'https://aproxy.net/lists/their.dat'}).encode()).decode()
+        refresh(); wait('раздел из подписки', lambda: get('direct.example') == VPN4, 120); state('on', 60); eq(get('vpn.example'), VPN4)
+        x = r('ls /usr/share/aproxy-roof/geo'); assert 'roof-_sub-geosite.site.dat' in x, x
+        P.sub, P.routing = good, None; refresh(); wait('как было', lambda: get('direct.example') == WAN4, 90); wait('файл удалён', lambda: 'roof-_' not in r('ls /usr/share/aproxy-roof/geo'), 40); own(); through()
+
+    def check_lists():
+        d = RUN + '/www/lists/'; open(d + 'sites.txt', 'w').write('# список\n0.0.0.0 vpn.example\n||reklama.example^\n'); open(d + 'nets.txt', 'w').write('45.90.3.2/32\n'); shutil.copy(C + '/geo/geosite.dat', d + 'big.dat')
+        u = 'https://aproxy.net/lists/'; L = [{'name': 'sites', 'url': u + 'sites.txt'}, {'name': 'nets', 'url': u + 'nets.txt'}, {'name': 'big', 'url': u + 'big.dat'}, {'name': 'none', 'url': u + 'none.txt'}, {'name': 'many', 'url': u + 'many.dat'}]
+        open(d + 'many.dat', 'wb').write(b''.join(b'\n\x07\n\x05' + b'%05d' % i for i in range(30000)))
+        info = lambda: {l['name']: l for l in json.loads(r('ubus call aproxy-roof settings'))['lists']}
+        t = time.time(); own(120, lists=L, rules=[rule('direct', 'sites'), rule('vpn', 'nets'), rule('vpn', 'big:youtube', 'big:net-takogo')]); measures.append(('загрузка списков, с', round(time.time() - t)))
+        l = info(); eq((l['sites']['count'], l['nets']['count'], l['none'].get('error')), (2, 1, 'download')); eq(l['many'].get('error'), 'too_big', 'разделов без предела'); eq(l['big']['missing'], ['NET-TAKOGO']); assert len(l['big']['codes']) > 1000
+        wait('список сайтов', lambda: get('vpn.example') == WAN4, 30); eq(get('direct.example'), VPN4, 'список адресов')
+        eq(r('ls /usr/share/aproxy-roof/geo | grep roof').split(), ['roof-big.site.dat', 'roof-nets.ip.dat', 'roof-sites.site.dat']); assert int(r('wc -c < /usr/share/aproxy-roof/geo/roof-big.site.dat')) < 50000, 'из файла взято лишнее'
+        assert VPN4 in M.panel.from_ip.get('/lists/sites.txt', []), ('загрузка мимо VPN', M.panel.from_ip.get('/lists/sites.txt'))
+        # Список изменился
+        open(d + 'sites.txt', 'w').write('drugoy.example\n'); eq(json.loads(r('ubus call aproxy-roof update_lists'))['ok'], True); wait('новый список', lambda: not st()['loading'], 90); wait('правило снято', lambda: get('vpn.example') == VPN4, 40)
+        own(lists=[], rules=[]); wait('файлы удалены', lambda: not r('ls /usr/share/aproxy-roof/geo | grep roof', False).stdout, 20); through()
+
+    @test
+    def own_lists():
+        """списки по ссылке: текст, адреса, geosite.dat; недоступный не мешает; обновление и удаление"""
+        check_lists()
+
+    @test
+    def on_fail():
+        """закрыть интернет, если VPN не работает: дом закрыт вместе с DNS, устройство без VPN открыто; ICMP и правила при работающем VPN"""
+        open_ = lambda h='direct.example': home(f'curl -4 -s -m 4 http://{h}/', False).stdout.strip()
+        own(on_fail='block'); through(); eq(st()['blocked'], False); M.vpn.stop()
+        try:
+            wait('серверы пропали', lambda: st()['state'] == 'direct', 90); eq(st()['blocked'], True); eq(open_(), '', 'интернет открыт'); eq(home('curl -4 -s -m 4 http://45.90.3.2/', False).stdout, '', 'по адресу открыт')
+            r('fw4 -q reload; nft delete table inet block_aproxy-roof'); wait('запрет вернулся', lambda: r('nft list table inet block_aproxy-roof >/dev/null 2>&1', False).returncode == 0, 40); eq(open_(), '')
+            r('killall -9 ucode', False); time.sleep(12); eq(open_(), '', 'служба упала')
+            mac = home("cat /sys/class/net/$(ip route show default | sed 's/.*dev //;s/ .*//')/address").strip(); settings(skip=[mac]); wait('устройство без VPN', lambda: open_() == WAN4, 30); settings(skip=[]); wait('снова закрыто', lambda: open_() == '', 30)
+        finally: M.vpn.start()
+        state('on', 150); wait('VPN вернулся', lambda: get('vpn.example') == VPN4, 30); through()
+        r("ubus call aproxy-roof set_enabled '{\"enabled\":false}'"); wait('выключенный не закрывает', lambda: open_() == WAN4, 20); r("ubus call aproxy-roof set_enabled '{\"enabled\":true}'"); state('on', 60)
+        own(on_fail='direct'); assert r('nft list table inet block_aproxy-roof 2>/dev/null', False).returncode; through()
+
+    @test
+    def offload():
+        """закрыть интернет при flow offloading: начатое напрямую обрывается"""
+        r("uci set firewall.@defaults[0].flow_offloading=1; uci commit firewall; fw4 -q reload"); assert 'flowtable' in r('nft list flowtables'), 'offloading не включился'
+        r("ubus call aproxy-roof set_enabled '{\"enabled\":false}'"); wait('напрямую', lambda: get('direct.example') == WAN4, 30)
+        try:
+            home('rm -f /tmp/off.rc; (curl -4 -s --limit-rate 300k -o /dev/null http://direct.example/big100; echo $? > /tmp/off.rc) >/dev/null 2>&1 &'); time.sleep(6)
+            assert 'OFFLOAD' in r('cat /proc/net/nf_conntrack'), 'соединение не ускорено'
+            eq(settings(on_fail='block'), {'ok': True}); r("ubus call aproxy-roof set_enabled '{\"enabled\":true}'"); state('on', 90); time.sleep(5)
+            assert home('cat /tmp/off.rc', False).stdout.strip() not in ('', '0'), 'начатое напрямую идёт мимо запрета'; through()
+        finally: home('pkill -f big100', False); r("uci delete firewall.@defaults[0].flow_offloading; uci commit firewall; fw4 -q reload"); r("ubus call aproxy-roof set_enabled '{\"enabled\":true}'")
+        own(on_fail='direct'); through()
+
+    @test
+    def exclude():
+        """исключение из автовыбора: сервера нет в автовыборе, вручную он работает; ошибка в шаблоне отклонена; журнал"""
+        eq(settings(exclude='(')['error'], 'exclude'); own(exclude='SWEDEN|hy2'); s = json.loads(r('ubus call aproxy-roof settings')); eq([n.split(' ')[0] for n in s['excluded']], ['Germany', 'Sweden', 'Finland'])
+        assert 'aproxy-roof-skip:' in r('cat /var/run/aproxy-roof/xray.json'); through(); own(exclude=''); assert 'aproxy-roof-skip:' not in r('cat /var/run/aproxy-roof/xray.json')
+        l = json.loads(r('ubus call aproxy-roof log'))['lines']; assert any('LAN traffic: VPN' in x['text'] for x in l) and l[0]['at'] >= l[-1]['at'], l[:3]
+
+    @test
+    def devices():
+        """устройство без VPN: сразу мимо, остальное через VPN, неверный MAC отклонён"""
+        mac = home("cat /sys/class/net/$(ip route show default | sed 's/.*dev //;s/ .*//')/address").strip()
+        through(); assert mac in [d['mac'] for d in json.loads(r('ubus call aproxy-roof settings'))['devices']], 'устройства нет в списке'
+        eq(settings(skip=['не мак'])['ok'], False)
+        own(skip=[mac.upper()]); wait('мимо VPN', lambda: get('vpn.example') == WAN4, 30); eq(get('direct.example'), WAN4)
+        own(skip=['02:00:00:00:00:77'], rules=[]); wait('чужое устройство не мешает', lambda: get('vpn.example') == VPN4, 30)
+        pid = r('pidof xray').strip(); own(skip=[]); through(); eq(r('pidof xray').strip(), pid, 'Xray перезапускался зря'); eq(r('uci -q get aproxy-roof.main.skip_device', False).stdout, '')
+
+    def check_via():
+        r('ip link show exit >/dev/null 2>&1 || ifup exit', False); own(via='exit'); wait('прямой через WireGuard', lambda: get('direct.example') == '10.77.0.2', 40); eq(get('vpn.example'), VPN4); eq(udp('45.90.3.2'), '10.77.0.2', 'UDP'); eq(st()['via_ok'], True)
+        def servers():   # адреса, с которых роутер ходит к серверам VPN
+            r('conntrack -F 2>/dev/null', False); eq(get('vpn.example'), VPN4); time.sleep(1)
+            return set(re.findall(r'src=(\S+) dst=45\.90\.1\.1[01] ', r('conntrack -L 2>/dev/null', False).stdout))
+        seen = []
+        try: wait('серверы VPN через WireGuard', lambda: (seen.append(servers()), seen[-1] == {'10.77.0.2'})[1], 60)
+        except AssertionError as e: raise AssertionError(f'{e}: {seen[-3:]}')
+        eq(home('curl -4 -s -m 5 -o /dev/null -w "%{http_code}" http://192.168.1.1/').strip(), '200', 'LuCI')
+        # Устройство без VPN через прямой маршрут
+        mac = home("cat /sys/class/net/$(ip route show default | sed 's/.*dev //;s/ .*//')/address").strip()
+        own(skip_via=[mac], on_fail='block'); wait('устройство через WireGuard', lambda: get('vpn.example') == '10.77.0.2' and get('direct.example') == '10.77.0.2', 30); eq(udp('45.90.3.2'), '10.77.0.2', 'UDP устройства'); eq(home('curl -4 -s -m 5 -o /dev/null -w "%{http_code}" http://192.168.1.1/').strip(), '200', 'LuCI')
+        r('fw4 -q reload'); eq(get('vpn.example'), '10.77.0.2', 'после fw4 reload'); r('ifdown exit'); wait('интерфейса нет: устройство через провайдера', lambda: get('vpn.example') == WAN4, 60); r('ifup exit'); wait('снова через WireGuard', lambda: get('vpn.example') == '10.77.0.2', 60)
+        own(skip=[mac], skip_via=[]); wait('через провайдера', lambda: get('vpn.example') == WAN4, 30); eq(r('nft list tables | grep -c via_', False).stdout.strip(), '0', 'таблица осталась')
+        own(skip=[], on_fail='direct'); wait('снова VPN', lambda: get('vpn.example') == VPN4, 30)
+        # Запасное подключение на время обрыва
+        own(on_fail='via:exit'); eq(get('vpn.example'), VPN4); M.vpn.stop()
+        try:
+            wait('через запасное', lambda: st()['spare'] == 'exit' and get('direct.example') == '10.77.0.2' and get('vpn.example') == '10.77.0.2', 90); eq(st()['blocked'], False); eq(udp('45.90.3.2'), '10.77.0.2', 'UDP через запасное')
+            r('fw4 -q reload'); eq(get('direct.example'), '10.77.0.2', 'после fw4 reload'); r('ifdown exit'); wait('запасное выключено: закрыто', lambda: st()['blocked'], 40); eq(home('curl -4 -s -m 4 http://45.90.3.2/', False).stdout, '', 'открыто мимо VPN')
+            r('ifup exit'); wait('запасное вернулось', lambda: get('direct.example') == '10.77.0.2', 60)
+        finally: M.vpn.start(); r('ifup exit', False)
+        state('on', 150); own(on_fail='direct'); eq(r('ip rule | grep -c "lookup 893"', False).stdout.strip(), '0', 'правило осталось'); eq(settings(on_fail='via:нет')['error'], 'other'); wait('прямой через WireGuard', lambda: get('direct.example') == '10.77.0.2', 60)
+        # Туннель замолчал
+        M.sh('ip link set wgx down'); t = time.time(); wait('запасной путь', lambda: get('direct.example') == WAN4 and get('vpn.example') == VPN4, 90); measures.append(('интерфейс замолчал: до связи через провайдера, с', round(time.time() - t))); eq(st()['via_ok'], False)
+        M.sh('ip link set wgx up'); wait('вернулся', lambda: get('direct.example') == '10.77.0.2', 90); wait('VPN', lambda: get('vpn.example') == VPN4, 40)
+        # Правило мимо прямого маршрута и запасной порт
+        own(rules=[rule('provider', 'direct.example')], ports=[51820, 51821]); wait('через провайдера', lambda: get('direct.example') == WAN4, 30); eq(udp('45.90.3.2'), '10.77.0.2', 'остальное через интерфейс'); eq(st()['via_ok'], True)
+        eq(settings(ports=[0]).get('error'), 'ports'); own(rules=[], ports=[51820, 51821]); wait('снова через интерфейс', lambda: get('direct.example') == '10.77.0.2', 30)
+        block = lambda p: M.sh(f'nft -f - <<E\ntable inet wgp\ndelete table inet wgp\ntable inet wgp {{\nchain a {{ type filter hook prerouting priority raw; udp dport {p} drop; }}\nchain b {{ type nat hook prerouting priority dstnat; udp dport 51821 redirect to :51820; }}\nchain c {{ type filter hook output priority filter; udp sport 51820 ct direction original drop; }}\n}}\nE')
+        block(51820); t = time.time(); wait('порт закрылся', lambda: ':51821' in r('wg show exit endpoints'), 240); wait('другой порт', lambda: get('direct.example') == '10.77.0.2', 120); measures.append(('порт сервера закрылся: до связи через другой, с', round(time.time() - t)))
+        block(51821); wait('прежний порт', lambda: ':51820' in r('wg show exit endpoints') and get('direct.example') == '10.77.0.2', 300)
+        M.sh('nft delete table inet wgp')
+        r('ifdown exit'); wait('интерфейс выключен', lambda: get('direct.example') == WAN4 and get('vpn.example') == VPN4, 60); r('ifup exit'); wait('включён', lambda: get('direct.example') == '10.77.0.2', 60); r('ifup exit'); time.sleep(12); wait('перезапущен', lambda: get('direct.example') == '10.77.0.2', 30)
+        r("ubus call aproxy-roof set_enabled '{\"enabled\":false}'"); state('off', 10); direct_ok(); eq(r('ip rule | grep -c "lookup 892"', False).stdout.strip(), '0', 'правила остались'); r("ubus call aproxy-roof set_enabled '{\"enabled\":true}'"); state('on', 60)
+        own(via='', ports=[]); wait('обычный интернет', lambda: get('direct.example') == WAN4, 30); through()
+
+    @test
+    def via():
+        """прямой маршрут через WireGuard: и сайты, и серверы VPN; замолчал или выключен: через провайдера"""
+        eq(tunnel('x').get('error'), 'conf'); a, b = wg('genkey'), wg('genkey'); pub = lambda k: wg('pubkey', inp=k)
+        open(RUN + '/wg.key', 'w').write(a); wg('set', 'wgx', 'listen-port', '51820', 'private-key', RUN + '/wg.key', 'peer', pub(b), 'allowed-ips', '10.77.0.2/32'); M.sh('ip link set wgx up')
+        r(f'uci batch <<E\nset network.exit=interface\nset network.exit.proto=wireguard\nset network.exit.private_key={b}\nadd_list network.exit.addresses=10.77.0.2/24\nset network.peer=wireguard_exit\nset network.peer.public_key={pub(a)}\nset network.peer.endpoint_host=45.90.0.1\nset network.peer.endpoint_port=51820\nset network.peer.allowed_ips=0.0.0.0/0\nset network.peer.route_allowed_ips=0\ncommit network\nE')
+        eq(tunnel(WGCONF.format(b=b, a=pub(a))), {'ok': True, 'installing': 'wg'}); eq(tunnel('x')['error'], 'busy'); wait('поддержка поставилась сама', lambda: (json.loads(r('ubus call aproxy-roof settings'))['part'] or {}).get('tunnel') == 'apr_wg0', 120); state('on', 90);
+        eq(tunnel(WGCONF.format(b=b, a=pub(a))), {'ok': True, 'name': 'apr_wg0'}); wait('туннель', lambda: any(i['name'] == 'apr_wg0' and i['up'] for i in json.loads(r('ubus call aproxy-roof settings'))['interfaces']), 30)
+        own(via='apr_wg0'); wait('прямой через apr_wg0', lambda: get('direct.example') == '10.77.0.2', 40); assert b not in r('ubus call aproxy-roof settings; logread'), 'ключ виден'
+        eq(json.loads(r("ubus call aproxy-roof del_tunnel '{\"name\":\"apr_wg0\"}'")), {'ok': True}); wait('обычный интернет', lambda: get('direct.example') == WAN4, 40); assert 'apr_wg0' not in r('uci show network; uci show aproxy-roof')
+        r('service network restart', False); wait('интерфейс', lambda: 'exit' in r('ip -br addr'), 40); state('on', 90)
+        try: check_via()
+        finally: settings(via='')
+
+    @test
+    def dnscrypt():
+        """DNS прямых сайтов через dnscrypt-proxy2; замолчал: через провайдера"""
+        # Вместо самой программы второй dnsmasq на её адресе с подменённым ответом
+        r("mkdir -p /etc/dnscrypt-proxy2; echo \"listen_addresses = ['127.0.0.53:53']\" > /etc/dnscrypt-proxy2/dnscrypt-proxy.toml; dnsmasq -C /dev/null -p 53 -a 127.0.0.53 -z -h -R -A /direct.example/45.90.3.1 -x /tmp/crypt.pid")
+        ask = lambda: (r('killall -HUP dnsmasq', False), home('dig +short @192.168.1.1 direct.example').strip())[1]
+        eq(ask(), '45.90.3.2'); own(dns='dnscrypt'); wait('ответ dnscrypt', lambda: ask() == '45.90.3.1', 40); eq(get('vpn.example'), VPN4)
+        r('kill $(cat /tmp/crypt.pid)'); wait('запасной DNS', lambda: ask() == '45.90.3.2', 40); eq(st()['state'], 'on')
+        own(dns='provider'); r('rm -rf /etc/dnscrypt-proxy2'); through()
+        own(120, dns='dnscrypt'); wait('поставился сам', lambda: r('ls /usr/sbin/dnscrypt-proxy; pidof dnscrypt-proxy'), 120); eq(json.loads(r('ubus call aproxy-roof settings'))['dnscrypt'], True); own(dns='provider'); r('apk del dnscrypt-proxy2'); through()
+
+    @test
+    def ads():
+        """два настоящих списка рекламы, сотни тысяч сайтов"""
+        if os.environ.get('MEM', '256') == '256' or not os.path.exists(C + '/ads/big1.txt'): return   # только MEM=1024
+        for n in ('big1', 'big2'): shutil.copy(f'{C}/ads/{n}.txt', RUN + '/www/lists/')
+        open(RUN + '/www/lists/big1.txt', 'a').write('direct.example\n'); u = 'https://aproxy.net/lists/'; t = time.time()
+        own(300, lists=[{'name': n, 'url': f'{u}{n}.txt'} for n in ('big1', 'big2')], rules=[rule('block', 'big1', 'big2')]); measures.append(('реклама: загрузка, с', round(time.time() - t)))
+        l = {x['name']: x for x in json.loads(r('ubus call aproxy-roof settings'))['lists']}; measures.append(('реклама: записей', [x.get('count') or x.get('error') for x in l.values()])); assert l['big1']['count'] > 100000 and not l['big2'].get('error'), l
+        wait('реклама закрыта', lambda: blocked('direct.example'), 60); eq(get('vpn.example'), VPN4); measures.append(('реклама: Xray, МБ RSS', round(rss('xray run'), 1))); measures.append(('реклама: файлы, КБ', r('du -k /usr/share/aproxy-roof/geo | tail -1').split()[0]))
+        own(lists=[], rules=[]); wait('открыто', lambda: not blocked('direct.example'), 60); through()
+
+    @test
+    def singbox():
+        """ядро sing-box: установка, те же правила, списки, прямой маршрут и проверка серверов; возврат на Xray"""
+        own(rules=[], lists=[], rest='sub'); through()
+        if ARCH == 'x86_64':   # на диске стенда мало места
+            eq(settings(engine='sing-box'), {'ok': True}); wait('отказ', lambda: json.loads(r('ubus call aproxy-roof settings'))['singbox'].get('error') == 'no_space', 60); through(); eq(st()['engine'], 'xray')
+        M.panel.router_vm.disk(RUN + '/extra.img'); wait('диск', lambda: r('ls /dev/vdb'), 20); r('mkdir -p /usr/lib/aproxy-roof/core; mount /dev/vdb /usr/lib/aproxy-roof/core')
+        t = time.time(); eq(settings(engine='sing-box'), {'ok': True}); r("ubus call aproxy-roof update_lists '{\"core\":true}'", False); wait('sing-box работает', lambda: st()['engine'] == 'sing-box' and st()['state'] == 'on' and not st()['loading'] and not st()['switching'], 300); measures.append(('установка sing-box, с', round(time.time() - t)))
+        wait('VPN через sing-box', lambda: get('vpn.example') == VPN4, 60); state('on', 60); through(); eq(udp('45.90.3.1'), VPN4, 'UDP'); eq(udp('45.90.3.2'), WAN4, 'UDP напрямую'); eq(quic('45.90.3.2', 'direct.example'), WAN4, 'QUIC'); eq(r('pidof xray', False).stdout, '', 'Xray остался'); eq(r('ls -ld /proc/$(pidof sing-box)').split()[2], 'aproxy-roof', 'не от root')
+        measures.append(('sing-box в работе, МБ RSS', round(rss('sing-box run'), 1))); measures.append(('sing-box: свободно памяти, МБ', free_mem()))
+        r('killall -HUP dnsmasq'); time.sleep(6); t = time.time(); eq(home('dig +short @192.168.1.1 vpn.example').strip(), '45.90.3.1', 'DNS'); eq(home('dig +short @8.8.8.8 vpn.example').strip(), '45.90.3.1', 'чужой DNS'); eq(M.dns.asked('vpn.example', t, '45.90.0.1'), [], 'провайдер видел запрос'); eq(home('dig +short @192.168.1.1 direct.example').strip(), '45.90.3.2'); assert M.dns.asked('direct.example', t, '45.90.0.1'), 'прямое имя спросили не у провайдера'
+        eq(udp('2a0f:9000:3::1', 6), '2a0f:9000:9::9', 'IPv6')
+        r("ubus call aproxy-roof test '{\"kind\":\"ping\",\"names\":[]}'"); wait('проверка', lambda: not st()['testing'], 60); x = json.loads(r('ubus call aproxy-roof servers'))['results']; assert x['Sweden 🇸🇪']['delay'] > 0 and x['Finland HY2 🇫🇮']['delay'] == 0, x
+        check_rules(); check_lists()
+        if r('uci -q get network.exit', False).stdout: check_via()
+        def opens():
+            try: return get('direct.example') == WAN4 and get('vpn.example') == WAN4
+            except RuntimeError: return False   # соединение в миг падения обрывается
+        r('kill -9 $(pidof sing-box)'); t = time.time(); wait('напрямую после падения sing-box', opens, 5, .2); measures.append(('sing-box упал: сайты открылись напрямую, с', round(time.time() - t, 1))); state('on', 60); through()
+        r('service aproxy-roof restart'); time.sleep(3); state('on', 60); eq(st()['engine'], 'sing-box'); through()
+        own(engine='xray'); wait('Xray', lambda: st()['engine'] == 'xray' and pid(), 40); through(); eq(r('pidof sing-box', False).stdout, '', 'sing-box остался')
+        r('umount /usr/lib/aproxy-roof/core', False)
+
+    @test
+    def logs():
+        """журнал: записи Xray и sing-box, уровень меняется, ссылки и ключей нет"""
+        eq(json.loads(r("ubus call aproxy-roof set_log '{\"level\":\"x\"}'"))['ok'], False)
+        for e in ('xray', 'sing-box'):
+            if e == 'sing-box' and r('test -x /usr/lib/aproxy-roof/core/sing-box', False).returncode: continue
+            own(engine=e); r("ubus call aproxy-roof set_log '{\"level\":\"info\"}'"); time.sleep(3); state('on', 60); through()
+            l = json.loads(r('ubus call aproxy-roof log')); eq(l['level'], 'info'); assert any(x['from'] == e and 'vpn.example' in x['text'] for x in l['lines']), [x for x in l['lines'] if x['from'] == e][:5] or r('logread -t | tail -n 12'); assert M.panel.token not in str(l) and M.UUID not in str(l), 'секрет в журнале'
+            r("ubus call aproxy-roof set_log '{\"level\":\"warning\"}'")
+        own(engine='xray')
 
     @test
     def speed():
@@ -236,22 +471,22 @@ def define():
         """сервер замирает после 92 КБ: заметили, сравнили с прямым выходом, ушли напрямую, вернулись; такой новый конфиг не принят"""
         state('on', 60); checked(); M.vpn.freeze(); time.sleep(1); assert len(home('curl -s -m 5 http://vpn.example/')) , 'короткие запросы должны проходить'
         r('ubus call aproxy-roof restart_xray'); t = time.time(); state('on', 60); state('direct', 120); measures.append(('замирание после 92 КБ: от запуска до прямого интернета, с', round(time.time() - t))); direct_ok()
-        assert 'замирает' in r('logread'); M.vpn.stop(); M.vpn.start(); r('ubus call aproxy-roof restart_xray'); state('on', 60); checked(); through()
+        assert 'stalls' in r('logread'); M.vpn.stop(); M.vpn.start(); r('ubus call aproxy-roof restart_xray'); state('on', 60); checked(); through()
         good = M.panel.sub; M.vpn.freeze(); M.vpn.f.pop().stop(); M.vpn.start('45.90.1.11')
         only = json.loads(good); only[0]['outbounds'] = [o for o in only[0]['outbounds'] if o['tag'] != 'proxy-1']; only[0]['routing']['balancers'][0]['fallbackTag'] = 'proxy-2'; alive = json.dumps(only)
         M.panel.sub = alive; refresh(); wait('рабочий конфиг', lambda: 'proxy-1' not in r('cat /etc/aproxy-roof/sub.json'), 90); state('on', 60)
         frozen = json.loads(good); frozen[0]['outbounds'] = [o for o in frozen[0]['outbounds'] if o['tag'] != 'proxy-2']; M.panel.sub = json.dumps(frozen); refresh()
-        wait('отказ', lambda: 'новый конфиг не дал связи' in r('logread | tail -n 40'), 150); assert 'proxy-2' in r('cat /etc/aproxy-roof/sub.json'); state('on', 60); through()
+        wait('отказ', lambda: 'new config: no connectivity' in r('logread | tail -n 40'), 150); assert 'proxy-2' in r('cat /etc/aproxy-roof/sub.json'); state('on', 60); through()
         M.vpn.stop(); M.vpn.start(); M.panel.sub = good; refresh(); wait('возврат', lambda: 'Авто' in r('cat /etc/aproxy-roof/sub.json') , 90); state('on', 60)
 
     @test
     def badconfig():
         """битый конфиг, негодный для Xray и без связи: остаётся прежний"""
         good = M.panel.sub; keep = r('sha256sum < /etc/aproxy-roof/sub.json')
-        for bad in ('<html>', json.dumps([{**json.loads(good)[0], 'routing': {'rules': [{'domain': ['geosite:net-takogo'], 'outboundTag': 'direct'}]}}]), subscription(M.vpn.pub, server='45.90.1.77')):
-            M.panel.sub = bad; refresh(); time.sleep(4); state('on', 120); through(); eq(r('sha256sum < /etc/aproxy-roof/sub.json'), keep, 'прежний конфиг')
+        for bad in ('<html>', json.dumps([{**json.loads(good)[0], 'routing': {'rules': [{'domain': ['regexp:('], 'outboundTag': 'direct'}]}}]), subscription(M.vpn.pub, server='45.90.1.77')):
+            M.panel.sub = bad; refresh(); time.sleep(10); state('on', 150); through(); eq(r('sha256sum < /etc/aproxy-roof/sub.json'), keep, 'прежний конфиг')
         M.panel.sub = subscription(M.vpn.pub, extra={'extra': 1}).replace('Авто', 'Новый'); refresh()
-        wait('новый конфиг сохранён', lambda: 'Новый' in r('cat /etc/aproxy-roof/sub.json'), 60); state('on', 60); through()
+        wait('новый конфиг сохранён', lambda: 'Новый' in r('cat /etc/aproxy-roof/sub.json'), 120); state('on', 60); through()
         M.panel.sub = good; refresh(); wait('возврат', lambda: 'Авто' in r('cat /etc/aproxy-roof/sub.json'), 60); state('on', 60)
 
     @test
@@ -264,10 +499,10 @@ def define():
     def reinstall():
         """скрипт ещё раз: та же версия, новая, испорченная; репозитории OpenWrt молчат. Ссылка цела"""
         eq(setup()[0], 0); state('on', 90); through()
-        out = f'{RUN}/www/new'; build(out, PKG_VERSION='0.2.0'); w = r('cat /etc/apk/world')
-        os.rename(MIRROR, MIRROR + '.x'); x = setup('new'); os.rename(MIRROR + '.x', MIRROR); eq(x[0], 0, x[1]); eq(ver()[0], '0.2.0'); state('on', 90); through()
-        with open(f'{out}/aproxy-roof-0.2.0.apk', 'ab') as f: f.write(b'x')
-        assert setup('new')[0]; eq(ver()[0], '0.2.0'); eq(st()['state'], 'on'); eq(r('cat /etc/apk/world'), w, 'список пакетов')
+        out = f'{RUN}/www/new'; build(out, PKG_VERSION='0.3.0'); w = r('cat /etc/apk/world')
+        os.rename(MIRROR, MIRROR + '.x'); x = setup('new'); os.rename(MIRROR + '.x', MIRROR); eq(x[0], 0, x[1]); eq(ver()[0], '0.3.0'); state('on', 90); through()
+        with open(f'{out}/aproxy-roof-0.3.0.apk', 'ab') as f: f.write(b'x')
+        assert setup('new')[0]; eq(ver()[0], '0.3.0'); eq(st()['state'], 'on'); eq(sorted(r('cat /etc/apk/world').split()), sorted(w.split()), 'список пакетов')
 
     @test
     def switch():
@@ -343,8 +578,8 @@ def define():
     @test
     def unlink():
         """отвязка на странице и подключение снова тем же устройством"""
-        n = len(M.panel.hwids); r('ubus call aproxy-roof unlink'); state('unlinked', 10); direct_ok(); eq(r('ls /etc/aproxy-roof').split(), ['hwid', 'state.json'])
-        assert M.panel.token not in r('cat /etc/aproxy-roof/state.json'); eq(set_link(link_url()), {'ok': True}); state('on', 60); through(); eq(len(M.panel.hwids), n, 'место то же')
+        n = len(M.panel.hwids); r('ubus call aproxy-roof unlink'); state('unlinked', 10); direct_ok(); eq([f for f in r('ls /etc/aproxy-roof').split() if f != 'lists.json'], ['hwid', 'state.json'])   # свои списки остаются
+        assert M.panel.token not in r('cat /etc/aproxy-roof/*.json'); eq(set_link(link_url()), {'ok': True}); state('on', 60); through(); eq(len(M.panel.hwids), n, 'место то же')
 
     @test
     def page():
@@ -360,8 +595,13 @@ def define():
     @test
     def remove():
         """удаление: сеть и файлы как до установки"""
+        hw = r('cat /etc/aproxy-roof/hwid')
         x = r('apk del aproxy-roof 2>&1', timeout=90); direct_ok()
+        if r('uci -q get network.exit', False).stdout:   # WireGuard поставил тест via
+            r('ifdown exit; uci delete network.exit; uci delete network.peer; uci commit network; service network reload; apk del luci-proto-wireguard kmod-wireguard wireguard-tools 2>&1'); wait('интерфейс убран', lambda: 'exit' not in r('ls /sys/class/net'), 20); time.sleep(3); direct_ok()
         r('sed -i "s/^root:.*/root:::0:99999:7:::/" /etc/shadow'); eq(net_state(), M.before, 'сеть и настройки')
         left = r("find / -xdev -name '*aproxy-roof*' 2>/dev/null | grep -vE '^/(proc|sys|rom)' ; grep -i aproxy-roof /etc/apk/world; ls /usr/bin/xray /etc/init.d/xray; ls -d /etc/aproxy-roof /usr/share/aproxy-roof* 2>/dev/null", False).stdout.strip()
         eq(left, '', 'остались файлы'); r('sync; reboot', False); time.sleep(8); M.panel.router_vm.ready(); wait('интернет', lambda: get('direct.example') == WAN4, 30)
         measures.append(('после удаления: свободно места, МБ', free_disk()))
+        # Поставили заново: для панели это то же устройство
+        code, text = setup(); assert code == 0, text; wait('служба', lambda: r('cat /etc/aproxy-roof/hwid') == hw, 30); r('apk del aproxy-roof 2>&1', timeout=90)

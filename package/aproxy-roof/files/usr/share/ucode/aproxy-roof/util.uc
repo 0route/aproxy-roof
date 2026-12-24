@@ -11,8 +11,41 @@ export const XRAY = '/usr/bin/xray';
 export const GEO = '/usr/share/aproxy-roof/geo';
 
 // В журнал не пишем ссылки, ключи, адреса и сайты.
+// Со своей меткой, по ней журнал показывает страница
+let write_log = (level, text) => system([ 'logger', '-t', 'aproxy-roof', '-p', 'daemon.' + level, '--', text ]);
 export function log(fmt, ...args) {
-	warn(sprintf(fmt, ...args) + '\n');
+	write_log('notice', sprintf(fmt, ...args));
+};
+
+export function log_warn(fmt, ...args) {
+	write_log('warning', sprintf(fmt, ...args));
+};
+
+// Подробные записи: только на уровнях info и debug
+export const LOG_LEVELS = [ 'error', 'warning', 'info', 'debug' ];
+let verbose = false;
+export function log_level(level) {
+	verbose = level in [ 'info', 'debug' ];
+};
+
+export function log_info(fmt, ...args) {
+	if (verbose)
+		write_log('info', sprintf(fmt, ...args));
+};
+
+// Функция «имя подходит под шаблон» или null, если шаблон с ошибкой. Регистр не важен
+export function matcher(text) {
+	let low = (s) => {
+		for (let p in [ 'Аа', 'Бб', 'Вв', 'Гг', 'Дд', 'Ее', 'Ёё', 'Жж', 'Зз', 'Ии', 'Йй', 'Кк', 'Лл', 'Мм', 'Нн', 'Оо', 'Пп', 'Рр', 'Сс', 'Тт', 'Уу', 'Фф', 'Хх', 'Цц', 'Чч', 'Шш', 'Щщ', 'Ъъ', 'Ыы', 'Ьь', 'Ээ', 'Юю', 'Яя' ])
+			s = join(substr(p, 2), split(s, substr(p, 0, 2)));
+		return s;
+	};
+	try {
+		let re = regexp(low(text), 'i');
+		return (name) => !!match(low(name), re);
+	} catch (e) {
+		return null;
+	}
 };
 
 export function read(path) {
@@ -72,6 +105,16 @@ export function output(cmd) {
 		return null;
 	let out = p.read('all');
 	return p.close() === 0 ? out : null;
+};
+
+// Запуск с пределом в секундах
+export function limited(sec, cmd) {
+	return system([ SHARE + '/limit.sh', '' + sec, ...cmd ]);
+};
+
+// Свободно на разделе, байт
+export function free_space(path) {
+	return +(split(trim(output(`df -Pk '${path}' 2>/dev/null | awk 'NR == 2 { print $4 }'`) ?? ''), '\n')[0] || 0) * 1024;
 };
 
 // RFC 3339 UTC -> секунды

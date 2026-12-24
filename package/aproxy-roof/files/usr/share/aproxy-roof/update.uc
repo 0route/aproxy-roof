@@ -8,7 +8,7 @@ import * as ubus from 'ubus';
 
 const DIR = '/var/run/aproxy-roof-update', PREV = '/usr/lib/aproxy-roof/prev', RESULT = '/etc/aproxy-roof/update.json';
 const SHARE = '/usr/share/aproxy-roof', GEO = SHARE + '/geo', XRAY = '/usr/bin/xray', CONFIG = '/var/run/aproxy-roof/xray.json';
-const DOWNLOAD = 900000;   // мс на одну загрузку
+const DOWNLOAD = '900', CHECK = '150';   // с, на одну загрузку и на проверку конфига
 const NAME = 'xray-core';
 
 let job = {}, file;
@@ -23,7 +23,7 @@ function out(cmd) {
 }
 // С пределом времени. script должен заканчиваться на exec, иначе остановится только оболочка
 function fetching(script, ...args) {
-	return system([ 'sh', '-c', script, 'sh', ...args ], DOWNLOAD);
+	return system([ SHARE + '/limit.sh', DOWNLOAD, 'sh', '-c', script, 'sh', ...args ]);
 }
 // keep: оставить копию, вернулись не все файлы
 function finish(result, reason, keep) {
@@ -61,11 +61,11 @@ for (let x in query('--available') ?? [])
 	if (x?.name == NAME && compare(x.version, found?.version ?? own) > 0)
 		found = x;
 if (!found) {
-	warn('обновлятор: новых версий нет\n');
+	warn('Xray update: no new version\n');
 	updated ? finish('none') : finish('failed', 'download');
 }
 job.version = match(found.version, /^[0-9]+\.[0-9]+\.[0-9]+/)[0];
-warn('обновление Xray до ', job.version, '\n');
+warn('Xray update: installing ', job.version, '\n');
 
 let free_kb = (path) => +(match(out(`df -Pk ${path}`), /\n\S+ +\d+ +\d+ +(\d+)/)?.[1] ?? 0);
 let size = found['file-size'];
@@ -124,7 +124,7 @@ function wait_up(sec) {
 let restart = () => bus.call('aproxy-roof', 'restart_xray');
 
 function roll_back(reason) {
-	warn('возврат прежней версии: ', reason, '\n');
+	warn('Xray update: rolling back: ', reason, '\n');
 	let ok = sh('exec "$1" -q', DIR + '/recover.sh') == 0;
 	restart();
 	wait_up(60);
@@ -151,7 +151,7 @@ if (rc != 0) {
 }
 
 // Проверка до перезапуска, прежний Xray ещё работает
-if (fs.access(CONFIG) && system([ SHARE + '/xray-test.sh', XRAY, GEO, CONFIG ], 150000) != 0)
+if (fs.access(CONFIG) && system([ SHARE + '/limit.sh', CHECK, SHARE + '/core-test.sh', XRAY, GEO, CONFIG ]) != 0)
 	roll_back('config_test');
 if (sh('"$1" version >/dev/null 2>&1', XRAY) != 0)
 	roll_back('config_test');

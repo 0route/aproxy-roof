@@ -8,9 +8,9 @@ C, RUN = ROOT + '/.cache', ROOT + '/.run'
 VER = dict(re.findall(r'^(\w+)=(\S+)$', open(ROOT + '/tools/versions').read(), re.M))
 XRAY = f'{C}/geo/xray'
 KEEP = '-k' in sys.argv
-# -a: ARM (Cortex-A53) в эмуляторе
-ARM = '-a' in sys.argv
-ARCH, IMG, SLOW = ('aarch64_cortex-a53', 'base-arm.img', 5) if ARM else ('x86_64', 'base.img', 1)
+# -a: ARM (Cortex-A53) в эмуляторе, -a32: 32 бита (Cortex-A15)
+ARM32 = '-a32' in sys.argv; ARM = '-a' in sys.argv or ARM32
+ARCH, IMG, SLOW = ('arm_cortex-a15_neon-vfpv4', 'base-arm32.img', 5) if ARM32 else ('aarch64_cortex-a53', 'base-arm.img', 5) if ARM else ('x86_64', 'base.img', 1)
 ONLY = sys.argv[sys.argv.index('-t') + 1].split(',') if '-t' in sys.argv else None
 procs, results, measures = [], [], []
 
@@ -46,10 +46,15 @@ ip route add 2a0f:9000:10::/64 via 2a0f:9000::2
 ip link add inet0 type dummy; ip link set inet0 up
 for a in 1.1.1.1 45.90.1.10 45.90.1.11 45.90.1.20 45.90.1.21 45.90.2.1 45.90.2.2 45.90.3.1 45.90.3.2 45.90.3.5 45.90.9.9; do ip addr add $a/32 dev inet0; done
 for a in 3::1 3::2 9::9; do ip addr add 2a0f:9000:$a/128 dev inet0 nodad; done
+ip link add wgx type wireguard; ip addr add 10.77.0.1/24 dev wgx
 ip netns add home; ip link add veth-h type veth peer name eth0 netns home; ip link set veth-h master br-lan up
 ip -n home link set lo up; ip -n home link set eth0 up
 ip -n home addr add 192.168.1.100/24 dev eth0; ip -n home route add default via 192.168.1.1
 ip -n home addr add 2a0f:9000:10::100/64 dev eth0 nodad; ip -n home -6 route add default via 2a0f:9000:10::1''')
+
+
+def wg(*a, inp=None):   # wg из пакета OpenWrt
+    return subprocess.run([f'{C}/rootfs/lib/ld-musl-x86_64.so.1', '--library-path', f'{C}/rootfs/lib:{C}/rootfs/usr/lib', f'{C}/tools/wg/usr/bin/wg', *a], input=inp, capture_output=True, text=True, check=True).stdout.strip()
 
 
 def certs():   # RSA: REALITY нужен длинный сертификат
@@ -63,7 +68,7 @@ mk good aproxy.net DNS:aproxy.net,DNS:sub.example; mk bad other.example DNS:othe
 
 
 def build(out, **env):
-    sh([ROOT + '/tools/build.sh'], env={**os.environ, 'OUT': out, **env}, timeout=600)
+    sh([ROOT + '/tools/build.sh'], env={**os.environ, 'SINGBOX_FROM': 'https://aproxy.net/sb', 'GEO_FROM': 'https://aproxy.net/aproxy-roof', 'OUT': out, **env}, timeout=600)
 
 
 # Репозиторий OpenWrt
@@ -131,11 +136,20 @@ def home(cmd, check=True, timeout=30): return sh(['ip', 'netns', 'exec', 'home',
 class Router:
     def boot(self, disk, serial=RUN + '/serial'):
         if os.path.exists(serial): os.unlink(serial)
-        self.p = spawn([*(['qemu-system-aarch64', '-M', 'virt', '-cpu', 'cortex-a53', '-accel', 'tcg,thread=multi', '-kernel', C + '/kernel-arm', '-append', 'root=/dev/vda2 rootwait console=ttyAMA0']
-              if ARM else ['qemu-system-x86_64', '-enable-kvm', '-cpu', 'host']), '-smp', '2', '-m', '256', '-display', 'none', '-monitor', 'none',
-            '-drive', f'file={disk},format=qcow2,if=virtio', '-serial', f'unix:{serial},server=on,wait=off',
+        self.p = spawn([*([*(['qemu-system-arm', '-M', 'virt', '-cpu', 'cortex-a15'] if ARM32 else ['qemu-system-aarch64', '-M', 'virt', '-cpu', 'cortex-a53']), '-accel', 'tcg,thread=multi', '-kernel', C + ('/kernel-arm32' if ARM32 else '/kernel-arm'), '-append', 'root=/dev/vda2 rootwait console=ttyAMA0']
+              if ARM else ['qemu-system-x86_64', '-enable-kvm', '-cpu', 'host']), '-smp', '2', '-m', os.environ.get('MEM', '256'), '-display', 'none', '-monitor', 'none',
+            '-drive', f'file={disk},format=qcow2,if=virtio', '-serial', f'unix:{serial},server=on,wait=off', '-qmp', f'unix:{RUN}/qmp,server=on,wait=off',
             '-netdev', 'tap,id=l,ifname=tap-lan,script=no,downscript=no', '-device', 'virtio-net-pci,netdev=l,mac=52:54:00:aa:00:01',
             '-netdev', 'tap,id=w,ifname=tap-wan,script=no,downscript=no', '-device', 'virtio-net-pci,netdev=w,mac=52:54:00:aa:00:02'], 'qemu.log')
+    def disk(self, path):   # второй диск на ходу
+        c = sh(['qemu-img', 'create', '-q', '-f', 'raw', path, '400M']); sh(['mkfs.ext4', '-q', path])
+        s = socket.socket(socket.AF_UNIX); s.connect(RUN + '/qmp'); f = s.makefile('rw'); f.readline()
+        for x in ({'execute': 'qmp_capabilities'}, {'execute': 'blockdev-add', 'arguments': {'node-name': 'extra', 'driver': 'raw', 'file': {'driver': 'file', 'filename': path}}},
+                  {'execute': 'device_add', 'arguments': {'driver': 'virtio-blk-pci', 'drive': 'extra', 'id': 'extra'}}):
+            f.write(json.dumps(x) + '\n'); f.flush(); r = f.readline()
+            while '"event"' in r: r = f.readline()
+            assert '"error"' not in r, r
+        s.close()
     def off(self):
         r('sync; poweroff', False)
         try: self.p.wait(40)
@@ -146,7 +160,11 @@ def prepare_image():
     """Один раз: чистый образ + адреса, ключ ssh, тестовый CA, местное зеркало пакетов ядра. Остальное как у всех."""
     img = RUN + '/base.qcow2'
     sh(f'ssh-keygen -q -t ed25519 -N "" -f {RUN}/ssh')
-    sh(f'qemu-img convert -O qcow2 {C}/{IMG} {img}')
+    src = f'{C}/{IMG}'
+    if ARM32:   # на образе свободно 59 МБ, установщику нужно 65
+        sh(f'cp {src} {RUN}/big.img && truncate -s +128M {RUN}/big.img && /usr/sbin/sfdisk -q --relocate gpt-bak-std {RUN}/big.img && echo ", +" | /usr/sbin/sfdisk -q --no-reread -N 2 {RUN}/big.img')
+        src = RUN + '/big.img'
+    sh(f'qemu-img convert -O qcow2 {src} {img}')
     R = Router(); R.boot(img)
     s = socket.socket(socket.AF_UNIX); wait('serial', lambda: not s.connect(RUN + '/serial') or True, 10); s.settimeout(3)
     log = b''
@@ -172,7 +190,7 @@ def prepare_image():
         s.sendall(f"\necho '{pub}' > /etc/dropbear/authorized_keys\n".encode()); time.sleep(2)
         return r('uptime', timeout=6)
     wait('ssh', key, 90, 1)
-    arch = f"sed -i 's/^DISTRIB_ARCH=.*/DISTRIB_ARCH={ARCH}/' /etc/openwrt_release; echo {ARCH} >> /etc/apk/arch" if ARM else ''   # образ под ARMv8, пакеты под Cortex-A53
+    arch = f"sed -i 's/^DISTRIB_ARCH=.*/DISTRIB_ARCH={ARCH}/' /etc/openwrt_release; echo {ARCH} >> /etc/apk/arch" if ARM and not ARM32 else ''   # образ под ARMv8, пакеты под Cortex-A53
     r(f"""set -e
 cat >> /etc/ssl/certs/ca-certificates.crt <<'E'
 {open(RUN + '/tls/ca.pem').read().strip()}
@@ -234,11 +252,12 @@ def test(fn): tests.append(fn); return fn
 
 def main():
     global panel, dns, vpn, before
+    if ONLY and (bad := set(ONLY) - {x.__name__ for x in tests}): sys.exit(f'нет таких проверок: {", ".join(bad)}')
     for d in (RUN,): shutil.rmtree(d, ignore_errors=True); os.makedirs(d, mode=0o700)
     sh(f'openssl ecparam -name prime256v1 -genkey -noout -out {KEY}; openssl ec -in {KEY} -pubout -out {RUN}/apk.pem 2>/dev/null')
     say('сборка…'); out = RUN + '/out'; build(out)
-    www = RUN + '/www'; os.makedirs(MIRROR); shutil.copytree(out, www + '/aproxy-roof')
-    for k in (f'{C}/pkgs/{a}' for a in ({ARCH, 'aarch64_generic'} if ARM else {ARCH})):
+    www = RUN + '/www'; os.makedirs(MIRROR); os.makedirs(www + '/lists'); os.makedirs(www + '/sb'); [os.link(f'{C}/dl/sb/{f}', f'{www}/sb/{f}') for f in os.listdir(C + '/dl/sb') if f.endswith('.tar.gz')]; shutil.copytree(out, www + '/aproxy-roof')
+    for k in (f'{C}/pkgs/{a}' for a in ({ARCH, 'aarch64_generic'} if ARM and not ARM32 else {ARCH})):
         for f in os.listdir(k):
             shutil.copy(f'{k}/{f}', www + '/mirror/')
     # Зависимость для нового Xray
@@ -258,7 +277,7 @@ def main():
         results.append((ok, t.__doc__, why)); failed += not ok
         why = why[:1800]; say(f'{"ok  " if ok else "FAIL"} {t.__doc__} ({time.time() - t0:.0f} с)' + (f'\n     {why}' if why else ''))
         if not ok:
-            open(f'{RUN}/fail-{t.__name__}.log', 'w').write(r('logread | tail -n 150; ubus call aproxy-roof status; nft list table inet aproxy-roof; nft list table inet guard_aproxy-roof; cat /tmp/run/aproxy-roof/test.log', False).stdout)
+            open(f'{RUN}/fail-{t.__name__}.log', 'w').write(r('logread | grep -v dropbear | tail -n 150; wg show all endpoints; wg show all latest-handshakes; ip rule; ip route show table 892; ubus call aproxy-roof status; nft list table inet aproxy-roof; nft list table inet guard_aproxy-roof; cat /tmp/run/aproxy-roof/test.log', False).stdout)
             if t.__name__ in NEED: break
             wan(True); panel.panel = 'active'; r('ubus call aproxy-roof refresh', False)
     say('\nИзмерения:'); [say(f'  {k}: {v}') for k, v in measures]

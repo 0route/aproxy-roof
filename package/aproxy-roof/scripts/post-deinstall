@@ -1,6 +1,12 @@
 #!/bin/sh
-rm -rf /etc/aproxy-roof /var/run/aproxy-roof /usr/lib/aproxy-roof /var/run/aproxy-roof-update
+rm -rf /etc/aproxy-roof /usr/share/aproxy-roof /var/run/aproxy-roof /usr/lib/aproxy-roof /var/run/aproxy-roof-update
 rm -f /etc/config/aproxy-roof
+# Туннели, созданные на странице
+for i in apr_wg0 apr_awg0; do
+	uci -q get network.$i >/dev/null || continue
+	for p in wireguard amneziawg; do while uci -q delete network.@${p}_$i[0]; do :; done; done
+	uci delete network.$i; uci commit network; ubus call network reload
+done
 sed -i '/^aproxy-roof:/d' /etc/passwd /etc/group /etc/shadow
 fw4 -q reload 2>/dev/null
 rm -f /tmp/luci-indexcache*; rm -rf /tmp/luci-modulecache

@@ -5,7 +5,9 @@
 			"ubus": {
 				"aproxy-roof": [
 					"status",
-					"servers"
+					"servers",
+					"settings",
+					"log"
 				]
 			}
 		},
@@ -17,8 +19,14 @@
 					"set_enabled",
 					"choose",
 					"test",
+					"route",
 					"refresh",
-					"update"
+					"update",
+					"set_settings",
+					"set_log",
+					"update_lists",
+					"add_tunnel",
+					"del_tunnel"
 				]
 			}
 		}

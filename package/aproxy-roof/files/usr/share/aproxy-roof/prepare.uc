@@ -1,15 +1,20 @@
 // Собирает из подписки конфиг и проверяет его. Отдельный процесс, чтобы не держать службу.
-// Вход:  RUN/prepare.json { sub, server (имя или null), resolvers, ipv6, no6, own: [имена мимо туннеля] }
-// Выход: RUN/next.json, RUN/next.meta { own: [адрес . порт], probe }. Код 0: годен, 2: не разобран, 3: Xray не принял.
+// Вход:  RUN/prepare.json { sub, server (имя или null), exclude, resolvers, ipv6, no6, own: [имена мимо туннеля], engine, rules, rest, lists, geo }
+// Выход: RUN/next.json, RUN/next.meta { own: [адрес . порт], probe, routes, need }. Код 0: годен, 2: не разобран, 3: ядро не приняло.
 'use strict';
 
 import * as fs from 'fs';
-import { RUN, ETC, SHARE, XRAY, GEO, read, write, parse, parse_sub } from 'aproxy-roof.util';
+import { RUN, ETC, SHARE, GEO, read, write, parse, parse_sub, limited, matcher } from 'aproxy-roof.util';
 import { lookup } from 'aproxy-roof.resolve';
-import { names, build, endpoints, probe_url, pick } from 'aproxy-roof.xconf';
+import { names, build, endpoints, probe_url, pick, narrow } from 'aproxy-roof.xconf';
+import { compile, localize } from 'aproxy-roof.rules';
+import { load } from 'aproxy-roof.geo';
+import { summary } from 'aproxy-roof.route';
+import { save, binary } from 'aproxy-roof.engine';
 
 let o = parse(read(RUN + '/prepare.json') ?? '');
-let doc = pick(parse_sub(read(o?.sub)), o?.server);
+let doc = parse_sub(read(o?.sub)), hit = length(o?.exclude) && o.server == null ? matcher(o.exclude) : null;
+doc = hit ? narrow(doc, hit) : pick(doc, o?.server);
 if (!doc)
 	exit(2);
 
@@ -20,12 +25,15 @@ for (let n in wanted)
 		hosts[n] = found[n] ?? known[n];
 write(ETC + '/hosts.json', sprintf('%J', hosts));
 
-let c = build(doc, { hosts, resolvers: o.resolvers, ipv6: o.ipv6, no6: o.no6, domains: o.own });
+let codes = {};
+let has = (file, code) => (codes[file] ??= load(GEO + '/' + file, []))[code];
+let own = compile(o.rules ?? [], o.lists ?? [], has);
+let probe = probe_url(doc);
+let c = build(doc, { hosts, resolvers: o.resolvers, ipv6: o.ipv6, no6: o.no6, domains: o.own, own, rest: o.rest, log: o.log });
+let need = localize(c, has, o.geo), routes = summary(c);
 fs.unlink(RUN + '/next.json');
-if (!write(RUN + '/next.json', sprintf('%J', c)))
+if (!save(o.engine, c, RUN + '/next.json', { hosts, resolvers: o.resolvers, ipv6: o.ipv6, probe }))
 	exit(3);
-fs.chown(RUN + '/next.json', 'root', 'aproxy-roof');
-fs.chmod(RUN + '/next.json', 0640);
-write(RUN + '/next.meta', sprintf('%J', { own: endpoints(doc, hosts), probe: probe_url(doc) }));
+write(RUN + '/next.meta', sprintf('%J', { own: endpoints(doc, hosts), probe, routes, need }));
 
-exit(system([ SHARE + '/xray-test.sh', XRAY, GEO, RUN + '/next.json' ], 150000) == 0 ? 0 : 3);
+exit(limited(150, [ SHARE + '/core-test.sh', binary(o.engine), GEO, RUN + '/next.json' ]) == 0 ? 0 : 3);
