@@ -6,6 +6,8 @@ import { full } from 'aproxy-roof.util';
 import { cidr } from 'aproxy-roof.geo';
 
 export const ACTIONS = [ 'vpn', 'direct', 'provider', 'block' ], REST = [ 'sub', 'vpn', 'direct', 'provider' ];
+// Куда идёт правило «Через VPN», пока серверы не отвечают. Не задано: как весь остальной трафик VPN
+export const FAILS = [ 'direct', 'provider', 'block' ];
 const WORDS = [ 'domain', 'full', 'keyword', 'geosite', 'geoip', 'regexp', 'ext', 'http', 'https' ];
 // Имя с точкой спутается с сайтом
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/s;
@@ -43,6 +45,11 @@ export function parse_item(s, lists) {
 
 export function file(name, ip) {
 	return `roof-${name}.${ip ? 'ip' : 'site'}.dat`;
+};
+
+// Серверы не отвечают: правила работают дальше, а то, что шло через VPN, получает запасной путь
+export function without_vpn(rules, fail) {
+	return map(rules, (r) => r.action == 'vpn' ? { ...r, action: r.on_fail in FAILS ? r.on_fail : fail } : r);
 };
 
 // has(файл, раздел): есть ли такой раздел своего списка. Чего нет, пропускаем: одна ошибка не должна отключать VPN

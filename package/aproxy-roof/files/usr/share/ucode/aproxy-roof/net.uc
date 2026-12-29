@@ -4,12 +4,12 @@
 
 import * as fs from 'fs';
 import { run, output } from 'aproxy-roof.util';
-import { PORT_TPROXY, PORT_DNS, PORT_FETCH, VIA, VIA_CHECK } from 'aproxy-roof.xconf';
+import { PORT_TPROXY, PORT_DNS, PORT_FETCH, VIA, VIA_CHECK, SPARE } from 'aproxy-roof.xconf';
 
 export const MARK = '0x8000000';      // бит, не занятый mwan3, pbr и sqm
 const TABLE = '891', PREF = '8910';   // busybox ip знает таблицы до 1023
 const VIA_TABLE = '892', VIA_PREF = '8911', CHECK_PREF = '8912';
-const SPARE = '0x1000000', SPARE_TABLE = '893', SPARE_PREF = '8913';   // метка есть и в nftables.d/chain-post/forward
+const SPARE_TABLE = '893', SPARE_PREF = '8913';   // метка SPARE есть и в nftables.d/chain-post/forward
 
 // Сети, которые идут мимо туннеля
 const LOCAL4 = '0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, ' +
@@ -77,15 +77,19 @@ table inet guard_aproxy-roof {
 
 let has_route = (table, dev) => index(output(`ip -4 route show table ${table} 2>/dev/null`) ?? '', `dev ${dev} `) >= 0;
 
-function spare_route(o) {
+// closed: подключения сейчас нет, помеченное не должно уйти через провайдера
+function spare_route(o, closed) {
+	// Всё на месте: не разбираем, иначе на миг помеченное пошло бы через провайдера
+	if (o && has_route(SPARE_TABLE, o.dev) && (!o.gw4 || index(output(`ip -4 route show table ${SPARE_TABLE}`) ?? '', `via ${o.gw4} `) >= 0) && index(output('ip -4 rule show') ?? '', `lookup ${SPARE_TABLE}`) >= 0)
+		return;
 	for (let f in [ '-4', '-6' ]) {
 		while (run('sh', '-c', `ip ${f} rule del pref ${SPARE_PREF} 2>/dev/null`) == 0);
 		run('sh', '-c', `ip ${f} route flush table ${SPARE_TABLE} 2>/dev/null`);
-		if (!o || !(f in families()))
+		if (!o && !closed || !(f in families()))
 			continue;
-		let gw = f == '-6' ? o.gw6 : o.gw4;
+		let gw = f == '-6' ? o?.gw6 : o?.gw4;
 		run('sh', '-c', `ip ${f} route add unreachable default metric 9000 table ${SPARE_TABLE}`);
-		if (f == '-4' || o.v6)
+		if (o && (f == '-4' || o.v6))
 			run('sh', '-c', `ip ${f} route add default ${gw ? 'via ' + gw : ''} dev ${o.dev} ${gw ? 'onlink' : ''} metric 10 table ${SPARE_TABLE}`);
 		run('sh', '-c', `ip ${f} rule add fwmark ${SPARE}/${SPARE} lookup ${SPARE_TABLE} pref ${SPARE_PREF}`);
 	}
@@ -94,8 +98,9 @@ function spare_route(o) {
 // Запрет выходить мимо VPN. up: VPN работает, и мимо идут только серверы VPN и не TCP/UDP.
 // Без него закрыто всё, вместе с DNS: иначе имена сайтов увидел бы провайдер.
 // spare: запасное подключение { dev, gw4, gw6, v6 }, дом идёт через него, остальное закрыто
-export function block(devices, skip, up, own, spare) {
-	spare_route(spare);
+// closed: ядро само отправляет часть трафика в запасное подключение, а его сейчас нет
+export function block(devices, skip, up, own, spare, closed) {
+	spare_route(spare, closed);
 	let set = (v6) => { let l = filter(own, (a) => (index(a, ':') >= 0) == v6); return length(l) ? 'elements = { ' + join(', ', l) + ' }' : ''; };
 	let mine = `iifname != { ${join(', ', map(devices, (d) => '"' + d + '"'))} } return
 		${length(skip) ? 'ether saddr { ' + join(', ', skip) + ' } return' : ''}`;

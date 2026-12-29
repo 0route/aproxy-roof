@@ -1,5 +1,5 @@
 // Собирает из подписки конфиг и проверяет его. Отдельный процесс, чтобы не держать службу.
-// Вход:  RUN/prepare.json { sub, server (имя или null), exclude, resolvers, ipv6, no6, own: [имена мимо туннеля], engine, rules, rest, lists, geo }
+// Вход:  RUN/prepare.json { sub, server (имя или null), exclude, resolvers, ipv6, no6, own: [имена мимо туннеля], engine, rules, rest, lists, geo, fail }
 // Выход: RUN/next.json, RUN/next.meta { own: [адрес . порт], probe, routes, need }. Код 0: годен, 2: не разобран, 3: ядро не приняло.
 'use strict';
 
@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import { RUN, ETC, SHARE, GEO, read, write, parse, parse_sub, limited, matcher } from 'aproxy-roof.util';
 import { lookup } from 'aproxy-roof.resolve';
 import { names, build, endpoints, probe_url, pick, narrow } from 'aproxy-roof.xconf';
-import { compile, localize } from 'aproxy-roof.rules';
+import { compile, localize, without_vpn } from 'aproxy-roof.rules';
 import { load } from 'aproxy-roof.geo';
 import { summary } from 'aproxy-roof.route';
 import { save, binary } from 'aproxy-roof.engine';
@@ -27,9 +27,9 @@ write(ETC + '/hosts.json', sprintf('%J', hosts));
 
 let codes = {};
 let has = (file, code) => (codes[file] ??= load(GEO + '/' + file, []))[code];
-let own = compile(o.rules ?? [], o.lists ?? [], has);
+let own = compile(o.fail ? without_vpn(o.rules ?? [], o.fail) : o.rules ?? [], o.lists ?? [], has);
 let probe = probe_url(doc);
-let c = build(doc, { hosts, resolvers: o.resolvers, ipv6: o.ipv6, no6: o.no6, domains: o.own, own, rest: o.rest, log: o.log });
+let c = build(doc, { hosts, resolvers: o.resolvers, ipv6: o.ipv6, no6: o.no6, domains: o.own, own, rest: o.rest, log: o.log, fail: o.fail });
 let need = localize(c, has, o.geo), routes = summary(c);
 fs.unlink(RUN + '/next.json');
 if (!save(o.engine, c, RUN + '/next.json', { hosts, resolvers: o.resolvers, ipv6: o.ipv6, probe }))

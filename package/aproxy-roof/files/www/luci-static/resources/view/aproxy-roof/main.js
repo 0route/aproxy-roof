@@ -16,7 +16,7 @@ const call = {
 	refresh: rpc.declare({ object: 'aproxy-roof', method: 'refresh' }),
 	update: rpc.declare({ object: 'aproxy-roof', method: 'update' }),
 	settings: rpc.declare({ object: 'aproxy-roof', method: 'settings' }),
-	saveSettings: rpc.declare({ object: 'aproxy-roof', method: 'set_settings', params: [ 'engine', 'via', 'ports', 'dns', 'rest', 'rules', 'lists', 'skip', 'skip_via', 'exclude', 'on_fail' ] }),
+	saveSettings: rpc.declare({ object: 'aproxy-roof', method: 'set_settings', params: [ 'engine', 'via', 'ports', 'dns', 'rest', 'rules', 'lists', 'skip', 'skip_via', 'exclude', 'on_fail', 'keep' ] }),
 	log: rpc.declare({ object: 'aproxy-roof', method: 'log' }),
 	setLog: rpc.declare({ object: 'aproxy-roof', method: 'set_log', params: [ 'level' ] }),
 	addTunnel: rpc.declare({ object: 'aproxy-roof', method: 'add_tunnel', params: [ 'conf' ] }),
@@ -31,6 +31,7 @@ const TEXT = {
 		starting: [ 'Подключаемся', 'Интернет пока работает напрямую.' ],
 		on: [ 'Работает', 'Устройства дома подключены через VPN.' ],
 		direct: [ 'Нет связи с серверами VPN', 'Интернет работает напрямую. Роутер сам подключится, когда связь появится.' ],
+		lost: [ 'Роутер не отвечает', 'Проверьте, что вы в домашней сети. Страница сама обновится, когда связь вернётся.' ],
 		no_internet: [ 'Нет интернета от провайдера', 'Проверьте кабель и оплату интернета. VPN подключится сам, когда интернет появится.' ],
 		off: [ 'Выключено', 'Интернет работает напрямую.' ],
 		expired: [ 'Подписка закончилась', 'Интернет работает напрямую. Продлите подписку, и роутер подключится сам.' ],
@@ -41,7 +42,7 @@ const TEXT = {
 		on_manual: 'Устройства дома подключены через выбранный сервер.', direct_manual: 'Выбранный сервер не отвечает, интернет работает напрямую. Включите автовыбор или возьмите другой сервер.',
 		server: 'Сервер', delay: 'Пинг', sub: 'Подписка', traffic: 'Осталось', ms: '%d мс', gb: '%s ГБ', till: 'до %s', auto: 'Автовыбор',
 		auto_hint: 'Роутер сам берёт сервер, который отвечает лучше других.', servers: 'Серверы', other: 'Другие', ping: 'Проверить пинг всех', pinging: 'Проверяем', no_answer: 'нет ответа',
-		connecting: 'Подключаемся', ping_of: 'Проверить пинг: %s', speed_run: 'Измерить', speed_wait: 'Качаем', speed_bad: 'не скачалось', mbit: '%s Мбит/с',
+		connecting: 'Подключаемся', ping_of: 'Проверить пинг: %s', ping_one: 'Проверить пинг', speed_run: 'Измерить', speed_wait: 'Качаем', speed_bad: 'не скачалось', mbit: '%s Мбит/с',
 		 speed_title: 'Скорость интернета', speed_hint: 'Скачиваем файл около 10 секунд: напрямую с %s, через VPN с %s.', direct_row: 'Напрямую', vpn_row: 'Через VPN',
 		sites: 'Куда идёт сайт', sites_hint: 'Покажет, через что открывается сайт и по какому правилу. Правки учитываются после сохранения.', site_label: 'Сайт', site_add: 'Проверить', site_drop: 'Убрать %s',
 		site_bad: 'Не похоже на адрес сайта. Пример: youtube.com', site_wait: 'проверяем', site_fail: 'не получилось',
@@ -76,10 +77,17 @@ const TEXT = {
 		exclude: 'Исключить из автовыбора', exclude_hint: 'Регулярное выражение по имени сервера, например «ОБХОД|[0-9]+ *Гб» для серверов с лимитом трафика. Вручную такой сервер выбрать можно.', excluded: 'Подходят: %s', excluded_none: 'Ни один сервер не подходит.',
 		log_from: 'Источник', log_all: 'Все', log_core: 'Xray или sing-box', log_level: 'Подробность', log_level_error: 'Уровень не сохранился. Попробуйте ещё раз.', log_hint: 'Новое сверху, хранится в памяти до перезагрузки роутера. Смена подробности перезапускает ядро, связь прервётся на несколько секунд. На info и debug видны адреса открытых сайтов.', log_save: 'Скачать', log_empty: 'Записей пока нет.', log_error: 'Журнал не открылся. Обновите страницу.',
 		no_devices: 'Других устройств роутер пока не видит.', 
-		dns: 'DNS для прямых сайтов', dns_provider: 'Провайдера', dns_crypt: 'dnscrypt-proxy2, с шифрованием', dns_error: 'dnscrypt-proxy2 не установился, спрашиваем у провайдера.', dns_hint: 'Если dnscrypt-proxy2 на роутере нет, он поставится сам, 13 МБ. Адреса сайтов, открытых через VPN, провайдер не видит в любом случае. Если dnscrypt-proxy2 не ответит, спросим у провайдера.',
+		dns: 'DNS для прямых сайтов', dns_provider: 'Провайдера', dns_crypt: 'dnscrypt-proxy2, с шифрованием', dns_error: 'dnscrypt-proxy2 не установился, спрашиваем у провайдера.', dns_hint: 'Если dnscrypt-proxy2 на роутере нет, он поставится сам, 13 МБ, с серверами Quad9, Cloudflare и Google: когда один не отвечает, работают другие. Адреса сайтов, открытых через VPN, провайдер не видит в любом случае. Если dnscrypt-proxy2 не ответит, спросим у провайдера.',
 		engine: 'Ядро', xray_hint: 'Подходит почти всем.', sb_hint: 'Сборка sing-box-extended с GitHub, скачивается отдельно, %d МБ. Занимает больше памяти.', sb_wait: 'Скачиваем sing-box. Пока работает Xray.', sb_update: 'Обновить sing-box до %s',
 		sb_errors: { no_space: 'На роутере мало места для sing-box, работает Xray.', other: 'sing-box не скачался, работает Xray.' }, retry: 'Повторить',
 		bad: { exclude: 'В выражении для автовыбора ошибка. Проверьте скобки.', item: 'Не понимаем запись «%s». Нужен сайт, адрес, geosite:раздел, geoip:раздел или имя списка.', list_name: 'Имя списка «%s» не подходит. Нужны маленькие латинские буквы и цифры, без повторов.', list_url: 'У списка «%s» неверная ссылка. Она начинается с https://', rule: 'Правило «%s» пустое. Добавьте сайты или удалите его.', many: 'Слишком много записей. Соберите их в список и дайте ссылку на него.', via: 'Интерфейс «%s» не подходит.', dns: 'dnscrypt-proxy2 не найден на роутере.', ports: 'Неверные порты. Нужны числа от 1 до 65535, не больше 16.', other: 'Не удалось сохранить. Попробуйте ещё раз.' },
+		joining: 'Подключаемся', joining_to: 'Подключаемся: %s', stages: { prepare: 'Готовим настройки', start: 'Запускаем ядро', check: 'Проверяем связь' }, turning_off: 'Выключаем',
+		instead: '%s не отвечает, пока работает %s. Роутер вернётся на него сам.', instead_auto: '%s не отвечает, пока работает автовыбор. Роутер вернётся на него сам.', connected: 'Подключён', no_link: 'Не отвечает', in_use: 'Работает сейчас',
+		rules_live: 'Ваши правила продолжают действовать.', rest_direct: 'Остальное, что шло через VPN, идёт напрямую.', rest_blocked: 'Остальное, что шло через VPN, закрыто.', rest_spare: 'Остальное, что шло через VPN, идёт через %s.',
+		applying: 'Применяем', applied: 'Сохранено и работает',
+		rule_fail: 'Если VPN не работает', rule_fail_same: 'Как в настройках: %s', rule_fail_note: 'без VPN: %s', rule_fail_hint: 'Действует, когда серверы не отвечают. Общая настройка для остальных сайтов: «Настройки», «Если VPN не работает». С вариантом «Закрыть» на время перезапуска ядра закрывается весь интернет, обычно на несколько секунд.',
+		fails: { direct: 'напрямую', provider: 'через провайдера', block: 'закрыть' },
+		keep: 'Если выбранный сервер не отвечает', keep_no: 'Временно взять другой', keep_no_hint: 'Роутер переподключится, потом перейдёт на автовыбор или другой сервер. Когда выбранный ответит, вернётся на него.', keep_yes: 'Ждать этот сервер', keep_yes_hint: 'Другие серверы не используются. Пока он молчит, действует настройка «Если VPN не работает».',
 		errors: {
 			link: 'Это не похоже на ссылку подписки. Скопируйте её целиком, она начинается с https://',
 			offline: 'Сервер подписки не отвечает. Проверьте интернет и попробуйте ещё раз.',
@@ -112,6 +120,7 @@ const TEXT = {
 		starting: [ 'Connecting', 'The internet works directly for now.' ],
 		on: [ 'On', 'Your home devices are connected through the VPN.' ],
 		direct: [ 'Can’t reach the VPN servers', 'The internet works directly. The router will reconnect by itself.' ],
+		lost: [ 'The router is not responding', 'Make sure you are on the home network. The page will refresh by itself when the connection is back.' ],
 		no_internet: [ 'No internet from the provider', 'Check the cable and the provider’s bill. The VPN will connect by itself when the internet is back.' ],
 		off: [ 'Off', 'The internet works directly.' ],
 		expired: [ 'Subscription ended', 'The internet works directly. Renew the subscription and the router will reconnect by itself.' ],
@@ -122,7 +131,7 @@ const TEXT = {
 		on_manual: 'Your home devices are connected through the server you chose.', direct_manual: 'The chosen server does not answer, the internet works directly. Turn on automatic choice or pick another server.',
 		server: 'Server', delay: 'Ping', sub: 'Subscription', traffic: 'Left', ms: '%d ms', gb: '%s GB', till: 'until %s', auto: 'Automatic',
 		auto_hint: 'The router picks the server that answers best.', servers: 'Servers', other: 'Other', ping: 'Ping all', pinging: 'Checking', no_answer: 'no answer',
-		connecting: 'Connecting', ping_of: 'Check ping: %s', speed_run: 'Measure', speed_wait: 'Downloading', speed_bad: 'download failed', mbit: '%s Mbit/s',
+		connecting: 'Connecting', ping_of: 'Check ping: %s', ping_one: 'Check ping', speed_run: 'Measure', speed_wait: 'Downloading', speed_bad: 'download failed', mbit: '%s Mbit/s',
 		 speed_title: 'Internet speed', speed_hint: 'Downloads a file for about 10 seconds: directly from %s, through the VPN from %s.', direct_row: 'Direct', vpn_row: 'Through VPN',
 		sites: 'Where a website goes', sites_hint: 'Shows how a website is opened and by which rule. Changes count once they are saved.', site_label: 'Website', site_add: 'Check', site_drop: 'Remove %s',
 		site_bad: 'This is not a website address. Example: youtube.com', site_wait: 'checking', site_fail: 'failed',
@@ -157,10 +166,17 @@ const TEXT = {
 		exclude: 'Exclude from automatic', exclude_hint: 'A regular expression for the server name, for example “[0-9]+ *GB” for servers with a traffic limit. You can still choose such a server yourself.', excluded: 'Matches: %s', excluded_none: 'No server matches.',
 		log_from: 'Source', log_all: 'All', log_core: 'Xray or sing-box', log_level: 'Level', log_level_error: 'The level was not saved. Try again.', log_hint: 'Newest first, kept in memory until the router restarts. Changing the level restarts the core and drops connections for a few seconds. On info and debug the log shows visited websites.', log_save: 'Download', log_empty: 'Nothing here yet.', log_error: 'The log did not open. Reload the page.',
 		no_devices: 'The router does not see any other devices yet.', 
-		dns: 'DNS for direct websites', dns_provider: 'The provider', dns_crypt: 'dnscrypt-proxy2, encrypted', dns_error: 'dnscrypt-proxy2 was not installed, the provider is asked.', dns_hint: 'If dnscrypt-proxy2 is missing, it is installed automatically, 13 MB. The provider never sees names of websites opened through the VPN. If dnscrypt-proxy2 does not answer, the provider is asked.',
+		dns: 'DNS for direct websites', dns_provider: 'The provider', dns_crypt: 'dnscrypt-proxy2, encrypted', dns_error: 'dnscrypt-proxy2 was not installed, the provider is asked.', dns_hint: 'If dnscrypt-proxy2 is missing, it is installed automatically, 13 MB, with Quad9, Cloudflare and Google servers: when one does not answer, the others are used. The provider never sees names of websites opened through the VPN. If dnscrypt-proxy2 does not answer, the provider is asked.',
 		engine: 'Core', xray_hint: 'Suits almost everyone.', sb_hint: 'The sing-box-extended build from GitHub, a separate %d MB download. Uses more memory.', sb_wait: 'Downloading sing-box. Xray is used for now.', sb_update: 'Update sing-box to %s',
 		sb_errors: { no_space: 'Not enough space on the router for sing-box, Xray is used.', other: 'sing-box was not downloaded, Xray is used.' }, retry: 'Try again',
 		bad: { exclude: 'The expression for automatic choice has an error. Check the brackets.', item: 'Can’t read the entry “%s”. Use a website, an address, geosite:section, geoip:section or a list name.', list_name: 'The list name “%s” is not allowed. Use lowercase Latin letters and digits, without repeats.', list_url: 'The link of the list “%s” is wrong. It starts with https://', rule: 'The rule “%s” is empty. Add websites or delete it.', many: 'Too many entries. Put them into a list and add a link to it.', via: 'The interface “%s” can’t be used.', dns: 'dnscrypt-proxy2 was not found on the router.', ports: 'Wrong ports. Use numbers from 1 to 65535, up to 16.', other: 'Could not save. Please try again.' },
+		joining: 'Connecting', joining_to: 'Connecting: %s', stages: { prepare: 'Preparing the settings', start: 'Starting the core', check: 'Checking the connection' }, turning_off: 'Turning off',
+		instead: '%s does not answer, %s is used for now. The router will switch back by itself.', instead_auto: '%s does not answer, automatic choice is used for now. The router will switch back by itself.', connected: 'Connected', no_link: 'No answer', in_use: 'In use now',
+		rules_live: 'Your rules still apply.', rest_direct: 'Everything else that used the VPN goes directly.', rest_blocked: 'Everything else that used the VPN is closed.', rest_spare: 'Everything else that used the VPN goes through %s.',
+		applying: 'Applying', applied: 'Saved and working',
+		rule_fail: 'If the VPN is down', rule_fail_same: 'As in the settings: %s', rule_fail_note: 'without VPN: %s', rule_fail_hint: 'Applies when the servers do not answer. The common option for other websites: Settings, “If the VPN is down”. With “Close”, the whole internet is closed while the core restarts, usually for a few seconds.',
+		fails: { direct: 'directly', provider: 'through the provider', block: 'close' },
+		keep: 'If the chosen server does not answer', keep_no: 'Use another one for now', keep_no_hint: 'The router reconnects, then switches to automatic choice or another server. It returns to the chosen server once that one answers.', keep_yes: 'Wait for this server', keep_yes_hint: 'Other servers are not used. While it is silent, the “If the VPN is down” option applies.',
 		errors: {
 			link: 'This does not look like a subscription link. Copy all of it, it starts with https://',
 			offline: 'The subscription server is not responding. Check the internet connection and try again.',
@@ -217,6 +233,7 @@ const CSS = `
 .roof input, .roof select, .roof textarea { box-shadow:none !important; }
 .roof button { font:inherit; color:inherit; cursor:pointer; margin:0; box-shadow:none !important; text-shadow:none; }
 .roof .btn2 { min-height:36px; padding:7px 12px; border:1px solid var(--line); border-radius:8px; background:none; font-weight:600; white-space:nowrap; box-shadow:none; text-shadow:none; }
+.roof .btn2 .spin { margin-right:8px; }
 .roof .btn2:hover:not(:disabled) { border-color:var(--v); }
 .roof .btn2.main { background:var(--v); border-color:var(--v); color:#fff; }
 .roof .btn2.bad { color:var(--err); }
@@ -237,10 +254,21 @@ const CSS = `
 .roof .hero.warn { background:color-mix(in srgb,var(--warn) 15%,transparent); }
 .roof .hero .say { flex:1 1 280px; min-width:0; }
 .roof .word { font-size:20px; line-height:26px; font-weight:700; }
+.roof .lamp { flex:none; display:grid; place-items:center; width:44px; height:44px; margin-right:-16px; border-radius:50%; background:color-mix(in srgb,currentColor 10%,transparent); color:var(--dim); }
+.roof .lamp svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.roof .hero.on .lamp { background:var(--v); color:#fff; } .roof .hero.warn .lamp { background:color-mix(in srgb,var(--warn) 22%,transparent); color:var(--warn); } .roof .hero.join .lamp { background:none; color:var(--v-text); }
+.roof .spin { display:inline-block; flex:none; width:1em; height:1em; border:2px solid color-mix(in srgb,currentColor 25%,transparent); border-top-color:currentColor; border-radius:50%; vertical-align:-.12em; animation:roof-spin .8s linear infinite; }
+.roof .lamp .spin { width:36px; height:36px; border-width:3px; }
+@keyframes roof-spin { to { transform:rotate(1turn); } }
+.roof .steps { flex:1 0 100%; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:0; padding:0; list-style:none; font-size:13px; line-height:18px; color:var(--dim); }
+.roof .steps li { margin:0; padding-top:8px; border-top:3px solid color-mix(in srgb,currentColor 25%,transparent); }
+.roof .steps .done { border-color:var(--v); } .roof .steps .now { border-color:var(--v); color:inherit; font-weight:600; animation:roof-pulse 1.4s ease-in-out infinite; }
+@keyframes roof-pulse { 50% { border-color:color-mix(in srgb,var(--v) 30%,transparent); } }
 .roof .hero p { max-width:62ch; }
 .roof .switch { flex:none; position:relative; width:60px; height:36px; border:0; border-radius:18px; padding:0; background:color-mix(in srgb,currentColor 28%,transparent); transition:background .15s; }
 .roof .switch::after { content:''; position:absolute; top:4px; left:4px; width:28px; height:28px; border-radius:50%; background:#fff; transition:transform .15s; }
-.roof .switch[aria-checked=true] { background:var(--v); }
+.roof .switch[aria-checked=true] { background:var(--v); } .roof .switch:disabled { opacity:1; cursor:progress; }
+.roof .switch[aria-busy=true]::before { content:''; position:absolute; z-index:1; top:10px; left:10px; width:16px; height:16px; border:2px solid #0003; border-top-color:#444; border-radius:50%; animation:roof-spin .8s linear infinite; } .roof .switch[aria-busy=true][aria-checked=true]::before { left:34px; }
 .roof .switch[aria-checked=true]::after { transform:translateX(24px); }
 .roof .facts { display:flex; flex-wrap:wrap; gap:6px 24px; }
 .roof .facts dt { color:var(--dim); font-weight:400; font-size:12px; line-height:16px; }
@@ -254,21 +282,19 @@ const CSS = `
 
 .roof .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr)); gap:8px; margin-top:8px; }
 .roof .grid.full { grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); }
-.roof .srv { position:relative; padding:9px 12px 1px; border-radius:10px; background:var(--fill); box-shadow:inset 0 0 0 1px transparent; transition:box-shadow .1s; }
+.roof .srv { position:relative; display:flex; align-items:center; gap:0 8px; min-height:48px; padding:4px 4px 4px 12px; border-radius:10px; background:var(--fill); box-shadow:inset 0 0 0 1px transparent; transition:box-shadow .1s; }
 .roof .srv:hover { box-shadow:inset 0 0 0 1px var(--v); }
 .roof .srv.sel { background:color-mix(in srgb,var(--v) 14%,transparent); box-shadow:inset 0 0 0 2px var(--v); }
-.roof .srv.auto { padding:12px; }
+.roof .srv.auto { padding:8px 12px; }
 .roof .land { display:grid; grid-template-columns:136px minmax(0,1fr); gap:0 12px; margin-top:12px; } .roof .land .grid { margin-top:0; }
 .roof .land h4 { display:flex; align-items:center; gap:10px; min-height:46px; margin:0; font-size:14px; line-height:18px; font-weight:600; }
 .roof .flag { flex:none; width:24px; height:16px; border-radius:3px; background:center/cover; box-shadow:0 0 0 1px color-mix(in srgb,currentColor 18%,transparent); }
 .roof .bolt { flex:none; width:24px; height:16px; background:var(--v-text); -webkit-mask:var(--bolt) center/16px no-repeat; mask:var(--bolt) center/16px no-repeat; --bolt:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9.500 0L2.500 9h4.300L6 16l7.500-9.500H9z'/%3E%3C/svg%3E"); }
 .roof .srv.auto.sel .who::after { content:''; flex:none; margin-left:auto; width:18px; height:18px; border-radius:50%; background:var(--v) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9.300l2.700 2.700L13 6.500'/%3E%3C/svg%3E"); }
-.roof .srv .who, .roof .srv .low { position:static; }
-.roof .srv .who { display:flex; align-items:center; gap:0 8px; min-width:0; } .roof .srv.auto .who { flex-wrap:wrap; }
+.roof .srv .who { flex:1; display:flex; align-items:center; gap:0 8px; min-width:0; } .roof .srv.auto .who { flex-wrap:wrap; }
 .roof .iso { flex:none; min-width:28px; padding:0 5px; border-radius:5px; background:color-mix(in srgb,currentColor 11%,transparent); text-align:center; font-size:11px; line-height:18px; font-weight:700; }
-.roof .srv .low { display:flex; align-items:center; font-size:13px; color:var(--dim); } .roof .srv .low b { color:var(--v-text); }
+.roof .srv .live { flex-basis:auto; display:flex; align-items:center; gap:6px; font-size:12px; line-height:16px; font-weight:600; color:var(--v-text); } .roof .srv .live.bad { color:var(--warn); }
 .roof .srv .name { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; min-width:0; } .roof .srv .pick { overflow-wrap:break-word; }
-.roof .srv .end { flex:none; margin-left:auto; } .roof .srv .num.end { font-size:13px; font-weight:600; } .roof .srv .spd.end { margin-right:-2px; }
 .roof .pick { box-shadow:none !important; border:0; background:none; padding:0; text-align:left; font-weight:600; min-width:0; overflow-wrap:anywhere; }
 .roof .pick::after { content:''; position:absolute; inset:0; border-radius:10px; }
 .roof .pick:focus-visible { outline:0; } .roof .pick:focus-visible::after { outline:2px solid var(--v-text); outline-offset:-2px; }
@@ -279,17 +305,15 @@ const CSS = `
 .roof .bars i { width:3px; border-radius:1px; background:color-mix(in srgb,currentColor 22%,transparent); }
 .roof .bars i:nth-child(1) { height:4px; } .roof .bars i:nth-child(2) { height:7px; } .roof .bars i:nth-child(3) { height:9px; } .roof .bars i:nth-child(4) { height:12px; }
 .roof .bars.ok i.f { background:var(--ok); } .roof .bars.warn i.f { background:var(--warn); } .roof .bars.err i.f { background:var(--err); }
-.roof .srv .spd { position:relative; z-index:1; border:0; background:none; min-height:36px; padding:0; font-size:13px; font-weight:600; white-space:nowrap; color:var(--v-text); }
-.roof .srv .spd span { display:block; padding:3px 10px; border-radius:7px; background:color-mix(in srgb,var(--v) 16%,transparent); transition:background .1s; }
-.roof .srv .spd:hover:not(:disabled) span { background:var(--v); color:#fff; } .roof .srv .spd:active:not(:disabled) span { background:color-mix(in srgb,var(--v) 80%,#000); }
-.roof .srv .spd:disabled { opacity:.5; } .roof .srv .spd.now { opacity:1; }
-.roof .srv .spd:focus-visible { outline:0; } .roof .srv .spd:focus-visible span { outline:2px solid var(--v-text); outline-offset:1px; }
+.roof .srv .spd { position:relative; z-index:1; flex:none; display:flex; align-items:center; justify-content:flex-end; gap:6px; min-width:84px; min-height:40px; padding:0 8px; border:0; border-radius:8px; background:none; font-size:13px; font-weight:600; white-space:nowrap; }
+.roof .srv .spd:hover:not(:disabled) { background:color-mix(in srgb,var(--v) 18%,transparent); } .roof .srv .spd:disabled { opacity:1; } .roof .srv .spd.ask { color:var(--v-text); }
 
 .roof .meters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:0 32px; }
 .roof .meter { display:grid; grid-template-columns:84px 1fr 100px; align-items:center; gap:12px; min-height:30px; }
 .roof .meter .track { height:8px; border-radius:4px; background:var(--fill); overflow:hidden; }
 .roof .meter .track i { display:block; height:100%; border-radius:4px; background:color-mix(in srgb,currentColor 45%,transparent); transition:width .25s; }
 .roof .meter.vpn .track i { background:var(--v); }
+.roof .meter.wait .track i { width:35% !important; transition:none; animation:roof-run 1.2s ease-in-out infinite; } @keyframes roof-run { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
 .roof .meter .num { text-align:right; font-weight:600; white-space:nowrap; }
 
 .roof .link { max-width:640px; margin-bottom:12px; } .roof .link label { display:block; font-weight:600; margin-bottom:6px; } .roof .link .hint { margin-top:6px; }
@@ -336,10 +360,10 @@ const CSS = `
 	.roof .land { grid-template-columns:1fr; } .roof .land h4 { min-height:32px; } .roof .srv.auto { padding-right:40px; } .roof .srv.auto.sel .who::after { position:absolute; right:12px; top:12px; }
 	.roof .item .line { grid-template-columns:minmax(0,1fr); } .roof .site { grid-template-columns:minmax(0,1fr); }
 	.roof.dlg .two { grid-template-columns:1fr; } .roof .logs > div { grid-template-columns:auto 1fr; padding:4px 0; } .roof .logs .msg { grid-column:1/-1; } .roof .logbar .btn2 { margin-left:0; }
-	.roof .hero { position:relative; } .roof .hero .say { flex-basis:100%; padding-right:72px; } .roof .switch { position:absolute; top:12px; right:12px; }
+	.roof .hero { position:relative; } .roof .hero .say { flex-basis:60%; padding-right:72px; } .roof .switch { position:absolute; top:12px; right:12px; }
 	.roof .link input, .roof .site-add input, .roof .field input, .roof .field select, .roof .field textarea { font-size:16px; }
 }
-@media (prefers-reduced-motion:reduce) { .roof * { transition:none !important; } }
+@media (prefers-reduced-motion:reduce) { .roof * { transition:none !important; } .roof *, .roof *::before { animation-duration:3s !important; } .roof .meter.wait .track i { animation:none !important; width:100% !important; opacity:.4; } }
 `;
 
 const flat = (list) => list.flat(Infinity).filter((c) => c != null && c !== '' && c !== false);
@@ -432,6 +456,13 @@ function signal(ms) {
 		ms == 0 ? T.no_answer : T.ms.format(ms));
 }
 
+const spin = () => h('span', { 'class': 'spin', 'aria-hidden': 'true' });
+const ICONS = { on: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2.200 2.200L15.200 10"/>', warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.010"/>', off: '<path d="M12 4v8"/><path d="M7 7a7 7 0 1 0 10 0"/>' };
+function icon(name) {
+	const box = h('span', {});
+	box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;   // только свои рисунки
+	return box.firstChild;
+}
 const mbit = (bps) => T.mbit.format((bps / 1e6).toLocaleString(lang, { maximumFractionDigits: bps < 1e7 ? 1 : 0 }));
 const day = (v) => new Date(v).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' });
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -478,6 +509,13 @@ return view.extend({
 		return Promise.all([ L.resolveDefault(call.status(), null), L.resolveDefault(call.servers(), null), L.resolveDefault(call.settings(), null) ]);
 	},
 
+	// Пока роутер переключается, спрашиваем чаще обычного
+	follow(s) {
+		const go = s?.linked && s.enabled && (s.stage || s.switching || s.state == 'starting');
+		if (go && !this.following)
+			this.following = wait(1000).then(() => { this.following = null; return this.refresh(); });
+	},
+
 	act(fn) {
 		return fn().catch(() => null).then((r) => {
 			if (!r?.ok)
@@ -499,7 +537,13 @@ return view.extend({
 	},
 
 	refresh() {
-		return L.resolveDefault(call.status(), null).then((s) => {
+		return call.status().then((s) => { this.misses = 0; return s; }, () => {
+			// Один пропуск бывает и при перезапуске сети роутера
+			this.misses = (this.misses ?? 0) + 1;
+			return this.misses > 1 ? { state: 'lost' } : undefined;
+		}).then((s) => {
+			if (s === undefined)
+				return;
 			const stale = s?.linked && (s.revision != this.revision || s.testing != !!this.data?.testing || (s.server ?? null) != (this.data?.selected ?? null));
 			return (stale ? L.resolveDefault(call.servers(), null) : Promise.resolve(null)).then((d) => {
 				if (d) {
@@ -507,7 +551,7 @@ return view.extend({
 					this.revision = s.revision;
 				}
 				// Правки пользователя не затираем
-				if (s && !this.dirty && (s.loading || this.loading) || s && !this.conf)
+				if (s?.version && (!this.dirty && (s.loading || this.loading) || !this.conf))
 					return this.reloadSettings().then(() => { this.loading = s.loading; if (this.edit && this.tabBox.style.display) this.show(this.tab); this.draw(s); });
 				this.draw(s);
 			});
@@ -523,16 +567,43 @@ return view.extend({
 	},
 
 	button(text, style, fn, attrs) {
-		return h('button', { 'class': 'btn2 ' + style, 'click': ui.createHandlerFn(this, fn), ...(attrs ?? {}) }, text);
+		// LuCI на время ответа добавляет классу «spinning» свою картинку, у нас своя
+		return h('button', { 'type': 'button', 'class': 'btn2 ' + style, 'click': (ev) => {
+			const b = ev.currentTarget, wheel = spin(), done = () => { wheel.remove(); b.disabled = false; b.removeAttribute('aria-busy'); };
+			const r = fn.call(this, ev);
+			if (!r?.then)
+				return;
+			b.disabled = true;
+			b.setAttribute('aria-busy', 'true');
+			if (!b.querySelector('.spin'))
+				b.prepend(wheel);
+			return r.then(done, done);
+		}, ...(attrs ?? {}) }, text);
+	},
+
+	// Что сказать под заголовком
+	story(s, state) {
+		const name = s?.server != null ? parseName(s.server).title : null;
+		if (state == 'on' && s.current != null)
+			return s.current ? T.instead.format(name ?? T.auto, parseName(s.current).title) : T.instead_auto.format(name ?? T.auto);
+		if (s?.rules)
+			return T.rules_live + ' ' + (s.blocked ? T.rest_blocked : s.spare ? T.rest_spare.format(s.spare) : T.rest_direct);
+		if (s?.blocked)
+			return T.blocked;
+		if (s?.spare)
+			return T.spare.format(s.spare);
+		if (state == 'direct' && s.error == 'config' && s.engine == 'sing-box')
+			return T.direct_engine;
+		return name && state == 'on' ? T.on_manual : name && state == 'direct' ? T.direct_manual : T[state][1];
 	},
 
 	hero(s, state) {
-		const manual = s?.server != null, parts = manual ? parseName(s.server) : null;
+		const manual = s?.server != null, parts = manual ? parseName(s.server) : null, joining = this.joining(s, state), live = s?.linked && LIVE.includes(state);
 		const facts = [];
 		const fact = (k, v) => facts.push(h('div', {}, h('dt', {}, k), h('dd', { 'class': 'num' }, v)));
-		if (s?.linked && LIVE.includes(state)) {
+		if (live && !joining) {
 			if (s.enabled)
-				fact(T.server, manual ? parts.title : T.auto);
+				fact(T.server, state == 'on' && s.current != null ? s.current ? parseName(s.current).title : T.auto : manual ? parts.title : T.auto);
 			if (s.delay != null)
 				fact(T.delay, T.ms.format(s.delay));
 			if (s.via && s.enabled && state == 'on')
@@ -542,21 +613,56 @@ return view.extend({
 			if (s.traffic_left != null)
 				fact(T.traffic, T.gb.format((s.traffic_left / 1073741824).toFixed(1)));
 		}
+		const steps = Object.keys(T.stages), at = steps.indexOf(s?.stage ?? 'prepare'), to = s?.current ? parseName(s.current).title : s?.current == null && manual ? parts.title : T.auto;
 		return [
+			h('span', { 'class': 'lamp' }, joining ? spin() : icon(state == 'on' ? 'on' : [ 'off', 'unlinked' ].includes(state) ? 'off' : 'warn')),
 			h('div', { 'class': 'say' },
-				h('h3', { 'class': 'word', 'data-state': state }, T[state][0]),
-				h('p', {}, s?.blocked ? T.blocked : s?.spare ? T.spare.format(s.spare) : state == 'direct' && s.error == 'config' && s.engine == 'sing-box' ? T.direct_engine : manual && state == 'on' ? T.on_manual : manual && state == 'direct' ? T.direct_manual : T[state][1])),
+				h('h3', { 'class': 'word', 'data-state': joining ? 'joining' : state }, joining ? this.wish === false ? T.turning_off : T.joining_to.format(to) : T[state][0]),
+				joining && state == 'on' ? null : h('p', {}, this.story(s, state))),
 			facts.length ? h('dl', { 'class': 'facts' }, facts) : null,
-			s?.linked && LIVE.includes(state) ? h('button', { 'class': 'switch', 'role': 'switch', 'data-id': 'switch', 'aria-checked': s.enabled ? 'true' : 'false', 'aria-label': T.switch_label,
-				'click': (ev) => { ev.currentTarget.disabled = true; this.heroBox.roofKey = null; return this.act(() => call.enable(!s.enabled)); } }) : null
+			live ? h('button', { 'class': 'switch', 'role': 'switch', 'data-id': 'switch', 'aria-checked': (this.wish ?? s.enabled) ? 'true' : 'false', 'aria-label': T.switch_label, 'aria-busy': this.wish != null ? 'true' : null, 'disabled': this.wish != null ? '' : null,
+				'click': () => this.turn(!s.enabled) }) : null,
+			joining && this.wish !== false ? h('ol', { 'class': 'steps' }, steps.map((k, i) => h('li', { 'class': i < at ? 'done' : i == at ? 'now' : '', 'aria-current': i == at ? 'step' : null }, T.stages[k]))) : null
 		];
 	},
 
+	// Идёт подключение или смена сервера
+	joining(s, state) {
+		return this.wish != null || !!s?.linked && LIVE.includes(state) && s.enabled && state != 'no_internet' && !!(s.stage || s.switching || state == 'starting' && !s.error);
+	},
+
+	// Переключатель отвечает сразу, не дожидаясь роутера
+	turn(on) {
+		this.wish = on;
+		this.draw(this.last);
+		return call.enable(on).catch(() => null).then((r) => {
+			this.wish = null;
+			if (!r?.ok)
+				ui.addTimeLimitedNotification(null, E('p', {}, T.failed), 8000, 'warning');
+			return this.refresh();
+		});
+	},
+
 	choose(name) {
+		// Отметку переносим сразу, ответ роутера её подтвердит
+		if (this.data)
+			this.data = { ...this.data, selected: name || null };
+		this.last = { ...this.last, server: name || null, current: null, stage: 'prepare' };
+		this.draw(this.last);
 		return this.act(() => call.choose(name));
 	},
 
-	busy: (s) => s.switching || s.state == 'starting',
+	// Подпись под сервером, который выбран или работает вместо выбранного
+	mark(s, name, sel) {
+		const now = s.current != null && s.current == (name ?? '');
+		if (!sel && !now || !s.enabled || s.state == 'no_internet')
+			return null;
+		if (this.joining(s, s.state) && (s.current == null ? sel : now))
+			return h('span', { 'class': 'live' }, spin(), T.connecting);
+		if (s.state == 'on')
+			return now ? h('span', { 'class': 'live' }, T.in_use) : s.current != null ? h('span', { 'class': 'live bad' }, T.no_link) : name == null ? null : h('span', { 'class': 'live' }, T.connected);
+		return sel && name != null && s.state == 'direct' ? h('span', { 'class': 'live bad' }, T.no_link) : null;
+	},
 
 	// title: имя без общей части, когда страна подписана рядом
 	plate(s, d, srv, title) {
@@ -565,11 +671,9 @@ return view.extend({
 		return h('div', { 'class': 'srv' + (sel ? ' sel' : ''), 'data-server': srv.name },
 			h('div', { 'class': 'who' }, title ? null : flagIcon(p.iso), h('div', { 'class': 'name' },
 				h('button', { 'class': 'pick', 'data-id': 'pick ' + srv.name, 'aria-label': p.title, 'aria-pressed': sel ? 'true' : 'false', 'click': () => sel ? null : this.choose(srv.name) }, title || p.title),
-				h('span', { 'class': 'kind ' + (KINDS[srv.kind] ?? '') }, srv.kind)),
-				r.delay == null ? null : h('span', { 'class': 'num end' }, signal(r.delay))),
-			h('div', { 'class': 'low' }, sel && this.busy(s) ? h('b', {}, T.connecting) : h('span', {}, T.delay),
-				h('button', { 'class': 'spd end' + (now ? ' now' : ''), 'data-id': 'ping ' + srv.name, 'aria-label': T.ping_of.format(p.title), 'disabled': t ? '' : null, 'click': () => this.test('ping', [ srv.name ]) },
-					h('span', {}, now ? T.pinging : T.speed_run))));
+				this.mark(s, srv.name, sel) ?? h('span', { 'class': 'kind ' + (KINDS[srv.kind] ?? '') }, srv.kind))),
+			h('button', { 'class': 'spd num' + (r.delay == null ? ' ask' : ''), 'data-id': 'ping ' + srv.name, 'title': T.ping_one, 'aria-label': T.ping_of.format(p.title) + (r.delay ? ', ' + T.ms.format(r.delay) : ''), 'aria-busy': now ? 'true' : null, 'disabled': t ? '' : null, 'click': () => this.test('ping', [ srv.name ]) },
+				now ? spin() : r.delay == null ? T.delay : signal(r.delay)));
 	},
 
 	servers(s, d) {
@@ -589,12 +693,12 @@ return view.extend({
 		const titled = [ ...lands.values() ].some((x) => x.length > 1);
 		return [
 			h('div', { 'class': 'head' }, h('h3', {}, T.servers),
-				list.length ? this.button(pinging ? T.pinging : T.ping, '', () => this.test('ping', []), { 'disabled': d.testing ? '' : null, 'data-id': 'ping' }) : null),
+				list.length ? this.button(pinging ? [ spin(), T.pinging ] : T.ping, '', () => this.test('ping', []), { 'disabled': d.testing ? '' : null, 'data-id': 'ping' }) : null),
 			this.testError ? h('p', { 'class': 'error', 'role': 'alert' }, this.testError) : null,
 			auto ? h('div', { 'class': 'srv auto' + (d.selected == null ? ' sel' : ''), 'data-server': '' },
 				h('span', { 'class': 'who' }, h('span', { 'class': 'bolt', 'aria-hidden': 'true' }),
 					h('button', { 'class': 'pick', 'data-id': 'pick', 'aria-pressed': d.selected == null ? 'true' : 'false', 'click': () => d.selected == null ? null : this.choose('') }, T.auto),
-					h('span', { 'class': 'kind' }, d.selected == null && this.busy(s) ? h('b', {}, T.connecting) : T.auto_hint))) : null,
+					h('span', { 'class': 'kind' }, T.auto_hint), this.mark(s, null, d.selected == null))) : null,
 			...(titled ? [ ...lands ].map(([ iso, items ]) => land(iso, countryName(iso), items)) : lands.size ? [ grid([ ...lands.values() ].flat()) ] : []),
 			!other.length ? null : lands.size ? titled ? land(null, T.other, other) : grid(other) : grid(other)
 		];
@@ -606,12 +710,12 @@ return view.extend({
 		const busy = t?.kind == 'speed' && t.names.includes('@direct');
 		return [
 			h('div', { 'class': 'head' }, h('h3', {}, T.speed_title),
-				this.button(busy ? T.speed_wait : T.speed_run, '', () => this.test('speed', rows.map((r) => r[0])), { 'disabled': t ? '' : null, 'data-id': 'speed' })),
+				this.button(busy ? [ spin(), T.speed_wait ] : T.speed_run, '', () => this.test('speed', rows.map((r) => r[0])), { 'disabled': t ? '' : null, 'data-id': 'speed' })),
 			!busy && rows.every(([ id ]) => d.results[id]?.speed == null) ? null : h('div', { 'class': 'meters' }, rows.map(([ id, name, cls ]) => {
 				const v = d.results[id]?.speed;
-				return h('div', { 'class': 'meter' + cls, 'data-meter': id }, h('span', {}, name),
+				return h('div', { 'class': 'meter' + cls + (busy ? ' wait' : ''), 'data-meter': id }, h('span', {}, name),
 					h('span', { 'class': 'track' }, h('i', { 'style': `width:${v ? Math.max(3, v / max * 100) : 0}%` })),
-					h('span', { 'class': 'num' }, v == null ? '' : v ? mbit(v) : T.speed_bad));
+					h('span', { 'class': 'num' }, busy || v == null ? '' : v ? mbit(v) : T.speed_bad));
 			})),
 			this.conf?.sources ? h('p', { 'class': 'hint' }, T.speed_hint.format(...this.conf.sources)) : null
 		];
@@ -666,7 +770,7 @@ return view.extend({
 				const why = !r ? null : r == 'off' ? T.why.off : a.by == 'own' ? [ a.name ? T.why.named.format(a.name) : T.why.own, a.item ? a.item.replace(/^(domain|full):/, '').replace(/^ext:roof-(?:_\w+-)?(.+)\.(site|ip)\.dat:/, '$1:').replace(/^geo(site|ip):.*/, (v) => v.toLowerCase()) : null ].filter(Boolean).join(', ') : T.why[a.by];
 				return h('div', { 'class': 'site', 'data-site': x.host },
 					h('span', { 'class': 'host' }, x.host),
-					h('span', { 'class': 'way' }, h('b', { 'class': r ? 'r-' + r : 'dim' }, r ? this.wayName(r, this.conf?.via, a.via) ?? T.route[r] : a ? T.site_fail : T.site_wait), why ? h('span', { 'class': 'dim' }, why) : null),
+					h('span', { 'class': 'way' }, h('b', { 'class': r ? 'r-' + r : 'dim' }, r ? this.wayName(r, this.conf?.via, a.via) ?? T.route[r] : a ? T.site_fail : [ spin(), ' ', T.site_wait ]), why ? h('span', { 'class': 'dim' }, why) : null),
 					h('button', { 'type': 'button', 'class': 'x', 'aria-label': T.site_drop.format(x.host), 'click': () => { this.sites = this.sites.filter((s) => s != x); this.keepSites(); this.drawSites(); } }, '×'));
 			}) ]));
 	},
@@ -808,6 +912,13 @@ return view.extend({
 		const c = this.edit, r = old ? { ...old, items: [ ...old.items ] } : NEW.rule();
 		const name = this.input(r, 'name', 'name', { 'maxlength': '40' }), act = this.select(r.action, this.ways(r.action), (v) => r.action = v, 'act', true);
 		const items = h('textarea', { 'rows': '7', 'spellcheck': 'false', 'data-id': 'items', 'input': (ev) => { r.items = ev.target.value.split(/[\n,]+/).map(cleanItem).filter((s) => s && s[0] != '#'); mark(); } }, r.items.join('\n'));
+		// Своё действие на время обрыва нужно только правилу «Через VPN»
+		const same = c.on_fail.startsWith('via:') ? T.fail_via.format(c.on_fail.slice(4)) : c.on_fail == 'block' ? T.fail_block : T.fail_direct;
+		const fails = [ [ '', T.rule_fail_same.format(same.toLowerCase()) ], ...[ 'direct', 'provider', 'block' ].filter((k) => k != 'direct' || c.via || r.on_fail == k).map((k) => [ k, this.failName(k) ]) ].map(([ k, x ]) => [ k, x[0].toUpperCase() + x.slice(1) ]);
+		const fail = h('div', {}, this.field(T.rule_fail, this.select(r.on_fail ?? '', fails, (v) => r.on_fail = v || null, 'rule fail', true)), h('p', { 'class': 'note' }, T.rule_fail_hint));
+		const showFail = () => { fail.style.display = r.action == 'vpn' ? '' : 'none'; };
+		act.addEventListener('change', showFail);
+		showFail();
 		const has = (list) => list.every((x) => r.items.some((y) => y.toLowerCase() == x));
 		const sets = SETS.map(([ key, action, ...list ]) => {
 			const title = T.sets[key] ?? key;
@@ -819,6 +930,7 @@ return view.extend({
 				if (!on && first && !r.name) {
 					name.value = r.name = title;
 					act.value = r.action = [ ...act.options ].some((o) => o.value == action) ? action : 'direct';
+					showFail();
 				}
 				mark();
 			} }, title), list ];
@@ -830,16 +942,24 @@ return view.extend({
 			h('div', { 'class': 'two' }, this.field(T.rule_name, name), this.field(T.act_label, act)),
 			this.field(T.items, items),
 			h('p', { 'class': 'note' }, T.items_hint),
+			fail,
 			h('label', { 'class': 'tick' }, h('input', { 'type': 'checkbox', 'checked': r.enabled ? '' : null, 'data-id': 'on', 'change': (ev) => r.enabled = ev.target.checked }), T.enabled)
 		], old ? T.done : T.add, () => {
 			if (!r.items.length)
 				return T.no_items;
+			if (r.action != 'vpn')
+				r.on_fail = null;
 			if (old)
 				Object.assign(old, r);
 			else
 				c.rules.push(r);
 			this.changed(true);
 		}, old ? () => { c.rules = c.rules.filter((x) => x != old); this.changed(true); } : null);
+	},
+
+	// «напрямую» при выбранном интерфейсе называем по имени
+	failName(k) {
+		return (k == 'direct' && this.edit.via ? this.wayName(k, this.edit.via).toLowerCase().replace(this.edit.via.toLowerCase(), this.edit.via) : null) ?? T.fails[k];
 	},
 
 	listDialog(old) {
@@ -891,6 +1011,12 @@ return view.extend({
 		this.dialog(T.on_fail, this.choice(T.on_fail, way, [ [ 'direct', T.fail_direct, T.fail_direct_hint ],
 			...(nets.length ? [ [ 'via', T.fail_via_opt, T.fail_via_hint, h('span', { 'class': 'field' }, pick) ] ] : []), [ 'block', T.fail_block, T.fail_block_hint ] ], (v) => way = v),
 			T.done, () => { c.on_fail = way == 'via' ? 'via:' + net : way; this.changed(true); });
+	},
+
+	keepDialog() {
+		const c = this.edit;
+		let keep = c.keep ? 'yes' : 'no';
+		this.dialog(T.keep, this.choice(T.keep, keep, [ [ 'no', T.keep_no, T.keep_no_hint ], [ 'yes', T.keep_yes, T.keep_yes_hint ] ], (v) => keep = v), T.done, () => { c.keep = keep == 'yes'; this.changed(true); });
 	},
 
 	excludeDialog() {
@@ -985,7 +1111,7 @@ return view.extend({
 			h('div', { 'class': 'line' },
 				h('span', { 'class': 'text' }, this.opener(name, 'edit ' + i, () => this.ruleDialog(r)),
 					more.length ? h('span', { 'class': 'dim' }, more.slice(0, 3).join(', ') + (more.length > 3 ? ' ' + T.more_items.format(more.length - 3) : '')) : null),
-				h('span', { 'class': 'val ' + r.action }, h('b', {}, (r.action == 'direct' ? this.wayName(r.action, c.via) : null) ?? T.act[r.action]), r.enabled ? null : h('span', { 'class': 'dim' }, T.off_mark),
+				h('span', { 'class': 'val ' + r.action }, h('b', {}, (r.action == 'direct' ? this.wayName(r.action, c.via) : null) ?? T.act[r.action]), r.action == 'vpn' && r.on_fail ? h('span', { 'class': 'dim' }, T.rule_fail_note.format(this.failName(r.on_fail))) : null, r.enabled ? null : h('span', { 'class': 'dim' }, T.off_mark),
 					i ? this.link(T.higher, '', () => { c.rules.splice(i - 1, 0, c.rules.splice(i, 1)[0]); this.changed(true); }, { 'data-id': 'up ' + i, 'aria-label': T.higher + ': ' + name }) : null),
 				h('span', { 'class': 'chev', 'aria-hidden': 'true' })));
 	},
@@ -997,7 +1123,7 @@ return view.extend({
 
 	listNote(l) {
 		if (l.loading)
-			return h('p', { 'class': 'note' }, T.list_wait);
+			return h('p', { 'class': 'note', 'role': 'status' }, spin(), ' ', T.list_wait);
 		const out = [];
 		if (l.error)
 			out.push(h('p', { 'class': 'note err' }, T.list_errors[l.error] ?? T.list_errors.other));
@@ -1023,7 +1149,7 @@ return view.extend({
 		if (c.engine != 'sing-box' || this.conf.engine != 'sing-box')
 			return null;
 		if (b.loading)
-			return h('p', { 'class': 'note', 'role': 'status' }, T.sb_wait);
+			return h('p', { 'class': 'note', 'role': 'status' }, spin(), ' ', T.sb_wait);
 		if (!b.installed)
 			return h('p', { 'class': 'note err' }, T.sb_errors[b.error] ?? T.sb_errors.other, this.link(T.retry, '', () => this.fetchLists(true), { 'data-id': 'core' }));
 		return b.installed != b.version ? this.link(T.sb_update.format(b.version), '', () => this.fetchLists(true), { 'data-id': 'core' }) : null;
@@ -1072,7 +1198,7 @@ return view.extend({
 
 	tunnelNote(c) {
 		const p = this.conf.part;
-		return [ p?.loading && p.loading != 'dnscrypt' ? h('p', { 'class': 'note', 'role': 'status' }, T.part_wait.format(p.loading == 'awg' ? 'AmneziaWG' : 'WireGuard')) : null,
+		return [ p?.loading && p.loading != 'dnscrypt' ? h('p', { 'class': 'note', 'role': 'status' }, spin(), ' ', T.part_wait.format(p.loading == 'awg' ? 'AmneziaWG' : 'WireGuard')) : null,
 			p?.tunnel && c.via != p.tunnel ? h('p', { 'class': 'note', 'role': 'status' }, T.part_done.format(p.tunnel)) : null,
 			p?.error && p.what != 'dnscrypt' ? h('p', { 'class': 'note err', 'role': 'alert' }, T.tunnel_errors[p.error] ?? T.tunnel_errors.other) : null ];
 	},
@@ -1105,6 +1231,7 @@ return view.extend({
 			set: () => [
 				this.shelf(T.group_vpn, null, null,
 					this.line('on fail', T.on_fail, c.on_fail.startsWith('via:') ? h('b', {}, T.fail_via.format(c.on_fail.slice(4))) : h('b', {}, c.on_fail == 'block' ? T.fail_block : T.fail_direct), () => this.failDialog()),
+					this.line('keep', T.keep, h('b', {}, c.keep ? T.keep_yes : T.keep_no), () => this.keepDialog()),
 					c.has_auto ? this.line('exclude', T.exclude, c.exclude ? h('b', {}, c.exclude) : '', () => this.excludeDialog(),
 						now.exclude && now.exclude == c.exclude ? note(now.excluded.length ? T.excluded.format(now.excluded.map((n) => parseName(n).title).join(', ')) : T.excluded_none) : null) : null),
 				this.shelf(T.group_direct, T.group_direct_hint, this.adder(T.tunnel, 'tunnel', () => this.tunnelDialog()),
@@ -1116,7 +1243,7 @@ return view.extend({
 
 	saveSettings() {
 		const c = this.edit;
-		return call.saveSettings(c.engine, c.via ?? '', c.ports, c.dns, c.rest, c.rules.map((r) => ({ name: r.name, action: r.action, enabled: r.enabled, items: r.items })), c.lists.map((l) => ({ name: l.name, url: l.url })), c.skip, c.skip_via, c.exclude, c.on_fail)
+		return call.saveSettings(c.engine, c.via ?? '', c.ports, c.dns, c.rest, c.rules.map((r) => ({ name: r.name, action: r.action, on_fail: r.on_fail || undefined, enabled: r.enabled, items: r.items })), c.lists.map((l) => ({ name: l.name, url: l.url })), c.skip, c.skip_via, c.exclude, c.on_fail, c.keep)
 			.catch(() => null).then((r) => {
 				if (!r?.ok) {
 					this.confError = (T.bad[r?.error] ?? T.bad.other).format(r?.what ?? '');
@@ -1126,17 +1253,25 @@ return view.extend({
 				this.confError = null;
 				this.confSaved = true;
 				clearTimeout(this.savedTimer);
-				this.savedTimer = setTimeout(() => { this.confSaved = false; this.drawBar(); }, 4000);
+				this.applying = this.last?.enabled && this.last?.linked ? Date.now() : 0;
+				if (!this.applying)
+					this.savedDone();
 				this.loading = true;
 				return this.reloadSettings().then(() => { this.redraw(); this.drawBar(); return this.refresh(); });
 			});
 	},
 
+	savedDone() {
+		this.applying = 0;
+		this.drawBar();
+		this.savedTimer = setTimeout(() => { this.confSaved = false; this.drawBar(); }, 4000);
+	},
+
 	drawBar() {
-		this.put(this.barBox, [ this.dirty, this.confError, this.confSaved ], () => !this.dirty && !this.confError && !this.confSaved ? [] : [ h('div', { 'class': 'bar', 'role': 'status' },
+		this.put(this.barBox, [ this.dirty, this.confError, this.confSaved, !!this.applying, this.last?.state ], () => !this.dirty && !this.confError && !this.confSaved ? [] : [ h('div', { 'class': 'bar', 'role': 'status' },
 			this.dirty ? this.button(T.save, 'main', () => this.saveSettings(), { 'data-id': 'save' }) : null,
 			this.dirty ? this.button(T.discard, '', () => { this.dirty = false; this.confError = null; return this.reloadSettings().then(() => { this.redraw(); this.drawBar(); }); }, { 'data-id': 'discard' }) : null,
-			h('span', { 'class': 'note' + (this.confError ? ' err' : '') }, this.confError ?? (this.dirty ? T.unsaved : T.saved))) ]);
+			h('span', { 'class': 'note' + (this.confError ? ' err' : '') }, this.confError ?? (this.dirty ? T.unsaved : this.applying ? [ spin(), ' ', T.applying ] : this.last?.state == 'on' ? T.applied : T.saved))) ]);
 	},
 
 	// Во время правки перерисовываем только по действию пользователя
@@ -1205,7 +1340,8 @@ return view.extend({
 		this.setBox.style.display = this.tab == 'set' ? '' : 'none';
 		if (this.tab == 'rules')
 			this.sitesDue();
-		this.confSaved = false;
+		if (!this.applying)
+			this.confSaved = false;
 		this.drawBar();
 		this.drawSettings();
 	},
@@ -1216,17 +1352,26 @@ return view.extend({
 	},
 
 	draw(s) {
+		// Роутер пропал: остальное на странице не трогаем
+		if (s?.state == 'lost') {
+			this.heroBox.className = 'hero warn';
+			return this.put(this.heroBox, 'lost', () => this.hero(s, 'lost'));
+		}
 		this.last = s;
+		this.follow(s);
+		if (this.applying && Date.now() - this.applying > 1500 && !this.joining(s, s?.state) && !s?.loading)
+			this.savedDone();
 		const state = !s ? 'stopped' : T[s.state] ? s.state : 'stopped', d = this.data;
 		const live = s?.linked && LIVE.includes(state) && d?.servers?.length;
-		this.heroBox.className = 'hero' + (state == 'on' ? ' on' : [ 'off', 'unlinked', 'starting' ].includes(state) ? '' : ' warn');
-		this.put(this.heroBox, [ state, s?.via, s?.via_ok, s?.error, s?.engine, s?.enabled, s?.server, s?.delay, s?.expires_at, s?.traffic_left, s?.blocked, s?.spare ], () => this.hero(s, state));
+		const joining = this.joining(s, state);
+		this.heroBox.className = 'hero' + (joining ? ' join' : state == 'on' ? ' on' : [ 'off', 'unlinked', 'starting' ].includes(state) ? '' : ' warn');
+		this.put(this.heroBox, [ state, s?.via, s?.via_ok, s?.error, s?.engine, s?.enabled, s?.server, s?.delay, s?.expires_at, s?.traffic_left, s?.blocked, s?.spare, s?.rules, s?.current, joining && [ s?.stage, this.wish ] ], () => this.hero(s, state));
 		this.live = !!live;
 		this.siteBox.style.display = live && this.tab == 'rules' ? '' : 'none';
 		for (const box of [ this.serverBox, this.speedBox, this.adBox ])
 			box.style.display = live ? '' : 'none';
 		if (live) {
-			this.put(this.serverBox, [ d, s.switching, s.state, this.testError ], () => this.servers(s, d));
+			this.put(this.serverBox, [ d, joining, s.state, s.enabled, s.current, this.testError ], () => this.servers(s, d));
 			this.put(this.speedBox, [ d.results['@direct'], d.results['@vpn'], d.testing, s.state ], () => this.speed(s, d));
 		} else {
 			this.testError = null;

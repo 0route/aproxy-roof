@@ -17,7 +17,14 @@ grep -qE ' /overlay (ubifs|jffs2) ' /proc/mounts && need=$(((need + 1) / 2))
 apk update >/dev/null 2>&1
 case "$1" in
 wg) apk add kmod-wireguard wireguard-tools luci-proto-wireguard || exit 1 ;;
-dnscrypt) apk add dnscrypt-proxy2 || exit 1; /etc/init.d/dnscrypt-proxy enable; /etc/init.d/dnscrypt-proxy start ;;
+dnscrypt)
+	apk add dnscrypt-proxy2 || exit 1
+	# Без списка программа берёт любые серверы каталога, в том числе частных лиц.
+	# Эти держат известные организации, сайты они не фильтруют. Свой список не трогаем
+	T=/etc/dnscrypt-proxy2/dnscrypt-proxy.toml
+	grep -q '^[[:space:]]*server_names' $T || sed -i "/^listen_addresses/i server_names = ['quad9-doh-ip4-port443-nofilter-pri', 'quad9-dnscrypt-ip4-nofilter-pri', 'cloudflare', 'google']" $T
+	/etc/init.d/dnscrypt-proxy enable
+	/etc/init.d/dnscrypt-proxy restart ;;
 awg)
 	. /etc/openwrt_release
 	T=$(mktemp -d) || exit 1

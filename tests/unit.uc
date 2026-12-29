@@ -4,13 +4,13 @@
 import { explain, summary, sections } from 'aproxy-roof.route';
 import * as fs from 'fs';
 import { clean_url, host, geo_links } from 'aproxy-roof.sub';
-import { build, names, probe_url, pick, narrow, servers, test_config, test_names, endpoints, find } from 'aproxy-roof.xconf';
+import { build, names, probe_url, pick, narrow, servers, test_config, test_names, endpoints, find, is_proxy } from 'aproxy-roof.xconf';
 import { parse_time, parse_sub, is_host, full, matcher } from 'aproxy-roof.util';
 import { lookup } from 'aproxy-roof.resolve';
 import { later } from 'aproxy-roof.http';
 import { load, is_dat, decode, walk, section, text_line, is_ip_entry, has_domain, has_ip } from 'aproxy-roof.geo';
 import * as tunnel from 'aproxy-roof.tunnel';
-import { parse_item, compile, list_name, list_url, localize } from 'aproxy-roof.rules';
+import { parse_item, compile, list_name, list_url, localize, without_vpn } from 'aproxy-roof.rules';
 import { convert } from 'aproxy-roof.sconf';
 import * as uloop from 'uloop';
 
@@ -133,6 +133,17 @@ let sets = {}, conv = (x, o) => convert(x, { hosts, resolvers: [ '45.90.0.1' ], 
 let with_sets = (x) => { x.route.rule_set = map(keys(sets), (n) => ({ type: 'local', tag: n, format: 'source', path: '/tmp/set.json' })); return x; };
 for (let rest in [ 'sub', 'vpn', 'direct' ])
 	fs.writefile(`/tmp/w/sb-${rest}.json`, sprintf('%J', with_sets(conv(build(doc, { ...base, own, rest })))));
+// Серверы не отвечают: в запасном конфиге к ним идёт только проверка связи
+let rs = [ { action: 'vpn', on_fail: 'block', items: [ 'a.example' ] }, { action: 'vpn', items: [ 'b.example' ] }, { action: 'vpn', on_fail: 'direct', items: [ 'c.example' ] }, { action: 'block', items: [ 'd.example' ] } ];
+for (let fail in [ 'provider', 'block', 'spare' ])
+	for (let rest in [ 'sub', 'vpn' ]) {
+		let x = build(doc, { ...base, own: compile(without_vpn(rs, fail), [], () => false), rest, fail }), tags = map(filter(x.outbounds, is_proxy), (p) => p.tag);
+		is(`запасной конфиг: ${fail}, ${rest}`, [ filter(x.routing.rules, (r) => 'aproxy-roof-lan4' in (r.inboundTag ?? [ 'aproxy-roof-lan4' ]) && (r.balancerTag || r.outboundTag in tags)), map(filter(x.routing.rules, (r) => match(r.ruleTag ?? '', /^own/)), (r) => r.outboundTag) ],
+			[ [], [ 'aproxy-roof-block', { provider: 'aproxy-roof-wan', block: 'aproxy-roof-block', spare: 'aproxy-roof-spare' }[fail], 'aproxy-roof-direct', 'aproxy-roof-block' ] ]);
+		summary(x);
+		fs.writefile(`/tmp/w/own-fail-${fail}-${rest}.json`, sprintf('%J', x));
+		fs.writefile(`/tmp/w/sb-fail-${fail}-${rest}.json`, sprintf('%J', with_sets(conv(x))));
+	}
 let kinds = json(fs.readfile('/tmp/t/kinds.json'));
 let neg = conv({ ...build(doc, { ...base, own, rest: 'sub' }), routing: { rules: [ { ip: [ 'geoip:!ru' ], outboundTag: 'aproxy-roof-wan' } ] } });
 is('sing-box: geoip:!ru', filter(neg.route.rules, (r) => r.type == 'logical')[0]?.rules, [ { rule_set: [ 'geoip.dat:ru' ], invert: true } ]);

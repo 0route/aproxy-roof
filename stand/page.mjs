@@ -1,5 +1,6 @@
 // Страница в Chromium: stand/run.sh -t switch -k, потом PLAYWRIGHT_DIR=/папка/с/node_modules node stand/page.mjs
 import { createRequire } from 'module';
+import { writeFileSync } from 'fs';
 const { chromium } = createRequire((process.env.PLAYWRIGHT_DIR ?? import.meta.dirname) + '/')('playwright');
 const D = import.meta.dirname + '/../.cache/', errs = [];
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -37,20 +38,20 @@ for (const [ locale, colorScheme ] of [ [ 'ru-RU', 'light' ], [ 'en-US', 'dark' 
 	await plate('Sweden 🇸🇪').locator('.pick').focus(); await page.keyboard.press('Enter');
 	await page.locator('.srv.sel[data-server="Sweden 🇸🇪"] [aria-pressed=true]').waitFor({ timeout: 60000 }); await state('on'); await page.waitForTimeout(4000);
 	console.log('фокус после выбора:', await page.evaluate(() => document.activeElement.dataset.id)); await view('выбран сервер'); await shot('chosen');
-	await plate('Finland HY2 🇫🇮').click({ position: { x: 230, y: 12 } }); await state('direct'); await view('сервер не отвечает'); await shot('direct');
+	await plate('Finland HY2 🇫🇮').click({ position: { x: 60, y: 8 } }); await state('joining'); await page.locator('.steps .now').waitFor(); await shot('joining'); await page.getByText('Finland HY2 не отвечает, пока работает автовыбор').waitFor({ timeout: 120000 }); await view('сервер не отвечает'); await shot('instead');
 	await plate('').click(); await state('on');
 
 	// роутер не ответил
 	await page.route('**/ubus/**', (r) => /set_enabled/.test(r.request().postData() ?? '') ? r.abort() : r.continue());
 	await page.locator('[role=switch]').click(); await page.getByText('Не получилось. Попробуйте ещё раз.').waitFor({ timeout: 10000 }).catch(() => errs.push('об ошибке действия не сказано')); await page.unroute('**/ubus/**');
 	const sw = page.locator('[role=switch]');
-	await sw.click(); await state('off'); await view('выключено'); await shot('off');
+	await sw.click(); if (await sw.getAttribute('aria-checked') != 'false') errs.push('переключатель ждёт ответа роутера'); await state('off'); await view('выключено'); await shot('off');
 	await sw.click(); await state('on');
 	// обновление Xray
 	await page.locator('[data-tab=set]').click(); await page.locator('[data-id=update]').click(); await page.getByText('Обновляем. Это займёт').waitFor({ timeout: 10000 }); if (!await page.locator('[data-id=update]').isDisabled()) errs.push('кнопка обновления доступна во время обновления');
 	await page.locator('[data-update=none]').waitFor({ timeout: 90000 }); await view('обновлять нечего'); await page.locator('[data-tab=main]').click();
 	// правила, списки, прямой маршрут, ядро
-	const id = (n) => page.locator(`.roof [data-id="${n}"]`), saved = () => page.locator('.bar').getByText('Сохранено').waitFor({ timeout: 15000 });
+	const id = (n) => page.locator(`.roof [data-id="${n}"]`), saved = () => page.locator('.bar').getByText('Сохранено').waitFor({ timeout: 60000 });
 	const tab = (n) => page.locator(`[data-tab=${n}]`).click();
 	await tab('rules');
 	if (!await id('from sub').isChecked() || await id('rest').count()) errs.push('маршрутизация из подписки не включена сразу');
@@ -65,6 +66,14 @@ for (const [ locale, colorScheme ] of [ [ 'ru-RU', 'light' ], [ 'en-US', 'dark' 
 	await id('items').press('End'); await id('set ads').click(); if (await id('act').inputValue() != 'vpn' || await id('set Telegram').getAttribute('aria-pressed') != 'true') errs.push('второй набор сбил правило');
 	await shot('rule-sets'); await id('set Telegram').click(); if (await id('items').inputValue() != 'geosite:category-ads-all') errs.push('набор не убрался');
 	await id('dlg cancel').click(); await closed();
+	await id('add rule').click(); await id('name').fill('Игры'); await id('items').fill('direct.example'); await id('rule fail').selectOption('block'); await shot('rule-fail'); await ok(); await closed();
+	if (!/без VPN: закрыть/.test(await page.locator('[data-rule="1"]').innerText())) errs.push('действие при обрыве не показано'); await id('save').click(); await page.locator('.bar').getByText('Применяем').waitFor({ timeout: 10000 }); await saved();
+	// серверы пропали: правила действуют
+	const stand = (c) => writeFileSync(D + '../.run/cmd', c);
+	stand('vpn.stop()'); await page.getByText('Ваши правила продолжают действовать').waitFor({ timeout: 120000, state: 'attached' }); await tab('main'); await shot('reserve'); stand('vpn.start()'); await state('on'); await tab('rules');
+	await id('edit 1').click(); if (await id('rule fail').inputValue() != 'block') errs.push('действие при обрыве не сохранилось'); await id('dlg del').click(); await closed(); await id('save').click(); await saved();
+	// роутер пропал из сети
+	await page.route('**/ubus/**', (r) => r.abort()); await page.getByText('Роутер не отвечает').waitFor({ timeout: 40000, state: 'attached' }); await page.unroute('**/ubus/**'); await tab('main'); await state('on'); await tab('rules');
 	await id('add rule').click(); await id('set gov').click(); if (await id('act').inputValue() != 'direct') errs.push('действие набора не подставилось'); await id('dlg cancel').click(); await closed();
 	await id('add rule').click(); await id('items').fill('не сайт'); await ok(); await id('save').click(); await page.locator('.bar').getByText('Не понимаем запись').waitFor({ timeout: 10000 });
 	await id('edit 1').click(); await id('dlg del').click(); await closed(); await id('add list').click(); await id('lname').fill('my'); await id('lurl').fill('https://aproxy.net/aproxy-roof/install.sh'); await ok(); await id('save').click(); await saved();
@@ -78,7 +87,7 @@ for (const [ locale, colorScheme ] of [ [ 'ru-RU', 'light' ], [ 'en-US', 'dark' 
 	await page.locator('[data-id^="device "]').first().click(); await id('dlg del').click(); await closed(); if (await page.locator('[data-dev]').count()) errs.push('устройство не удалилось');
 	await tab('set'); await id('exclude').click(); await id('exclude text').fill('('); await ok(); await page.locator('.dlg').getByText('Проверьте скобки').waitFor(); await id('exclude text').fill('sweden'); await ok(); await closed();
 	await id('on fail').click(); await id('fail via').selectOption('wan'); if (!await id('opt via').isChecked()) errs.push('выбор подключения не включил вариант'); await shot('fail'); await id('dlg cancel').click(); await closed();
-	await pick('on fail', 'block'); await id('save').click(); await saved(); await page.getByText('Подходят: Sweden').waitFor({ timeout: 10000 }); await shot('set-block');
+	await pick('keep', 'yes'); await pick('keep', 'no'); await pick('on fail', 'block'); await id('save').click(); await saved(); await page.getByText('Подходят: Sweden').waitFor({ timeout: 10000 }); await shot('set-block');
 	await id('exclude').click(); await id('exclude text').fill(''); await ok(); await closed(); await pick('on fail', 'direct');
 	await tab('rules'); await id('ledit 0').click(); await id('dlg del').click(); await id('edit 0').click(); await id('dlg del').click(); await tab('set'); await id('via').click(); await shot('via'); await id('opt wan').check(); await ok(); await closed(); await id('save').click(); await saved();
 	await tab('log'); await page.locator('.logs').getByText('LAN traffic: VPN').first().waitFor({ timeout: 10000 }); await shot('log');

@@ -9,7 +9,7 @@ const list = (v) => v == null ? [] : type(v) == 'array' ? v : [ v ];
 export function summary(c) {
 	let kinds = {};
 	for (let o in c.outbounds)
-		kinds[o.tag] = o.tag == 'aproxy-roof-wan' ? 'provider' : o.protocol == 'freedom' ? 'direct' : o.protocol == 'blackhole' ? 'block' : 'vpn';
+		kinds[o.tag] = o.tag == 'aproxy-roof-wan' ? 'provider' : o.tag == 'aproxy-roof-spare' ? 'spare' : o.protocol == 'freedom' ? 'direct' : o.protocol == 'blackhole' ? 'block' : 'vpn';
 	let rules = c.routing.rules;
 	c.routing.rules = map(rules, (r) => { r = { ...r }; delete r.ruleTag; return r; });
 	return { rules: filter(rules, (r) => r.inboundTag == null || 'aproxy-roof-lan4' in list(r.inboundTag)),

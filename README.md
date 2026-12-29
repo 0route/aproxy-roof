@@ -60,11 +60,15 @@ All of this is optional. See the Rules and Settings tabs.
 
 **If the VPN is down**, the router lets traffic go directly, switches to another connection or blocks the internet. After the router starts, traffic may go directly for a few seconds until the service is running, whichever option is chosen.
 
+Your own rules still apply during that time. For a “Through VPN” rule you can choose separately where its websites go without the VPN: directly, through the provider or nowhere. If at least one rule closes its websites, the whole internet is closed while Xray or sing-box restarts, usually for a few seconds. If the core does not start within 30 seconds, the common option applies to all websites, because the router cannot tell them apart without it.
+
+**If a server does not answer**, the router reconnects to it, then switches to automatic choice or another server for a while. It returns to the chosen server once that one answers. The replacement can be turned off in the settings.
+
 **Exclude from automatic selection**: servers whose names match a pattern.
 
 **Direct route** is the network interface that all traffic leaves through: direct traffic and connections to the VPN servers. WireGuard, AmneziaWG, OpenVPN, a second provider or any other interface set up in OpenWrt will do. If it stops responding, traffic goes through the provider until it is back. A WireGuard or AmneziaWG tunnel can be created on the page from a `.conf` file. Whatever is missing is installed automatically. AmneziaWG comes from [awg-openwrt](https://github.com/Slava-Shchipunov/awg-openwrt), and the signatures of its packages are not checked. For a server with several ports, enter the spare ones.
 
-**DNS for direct websites**: the provider, or dnscrypt-proxy2 with encryption.
+**DNS for direct websites**: the provider, or dnscrypt-proxy2 with encryption. When the router installs it, it sets Quad9, Cloudflare and Google servers. Your own list in `/etc/dnscrypt-proxy2/dnscrypt-proxy.toml` is left as is. If none of them answers, the provider is asked.
 
 **Core.** Xray is the default. [sing-box-extended](https://github.com/shtorm-7/sing-box-extended) is downloaded from its GitHub releases when you select it. It needs more memory and up to 110 MB of free storage (about 45 MB on routers with NAND flash, where files are compressed). Servers with settings that sing-box does not support are skipped.
 

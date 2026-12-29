@@ -6,7 +6,7 @@ import { full } from 'aproxy-roof.util';
 
 export const PORT_TPROXY = 17801, PORT_DNS = 17853, PORT_PROBE = 17880, PORT_FETCH = 17881, PORT_VIA = 17882, PORT_TEST = 17900;
 // Метки соединений: выход прямого маршрута и его проверка
-export const VIA = 0x4000000, VIA_CHECK = 0x2000000;
+export const VIA = 0x4000000, VIA_CHECK = 0x2000000, SPARE = 0x1000000;
 
 // Белые списки: виды выходов и их параметры. Регистр имён Xray не различает.
 const SERVICE = [ 'freedom', 'blackhole', 'dns', 'loopback' ];
@@ -221,7 +221,8 @@ export function endpoints(doc, hosts) {
 };
 
 // o: { hosts: {имя: [ip]}, resolvers: [ip], ipv6, no6: нет даже ::1, domains: ['aproxy.net'],
-//      own: свои правила из rules.compile, rest: 'sub' | 'vpn' | 'direct', куда остальное }
+//      own: свои правила из rules.compile, rest: 'sub' | 'vpn' | 'direct', куда остальное
+//      fail: 'provider' | 'block' | 'spare', серверы не отвечают, и всё, что шло через VPN, идёт сюда }
 export function build(doc, o) {
 	let c = pick(doc);
 	if (!c)
@@ -266,8 +267,8 @@ export function build(doc, o) {
 	let vpn = balancer ? { balancerTag: balancer }
 		: { outboundTag: filter(outbounds, is_proxy)[0].tag };
 
-	let own = o.own ?? [], rest = o.rest ?? 'sub', straight = rest in [ 'direct', 'provider' ], dnsins = [ 'aproxy-roof-dns' ];
-	let to = { vpn, direct: { outboundTag: 'aproxy-roof-direct' }, provider: { outboundTag: 'aproxy-roof-wan' }, block: { outboundTag: 'aproxy-roof-block' } };
+	let fail = o.fail, own = o.own ?? [], rest = o.rest ?? 'sub', straight = rest in [ 'direct', 'provider' ], dnsins = [ 'aproxy-roof-dns' ];
+	let to = { vpn, direct: { outboundTag: 'aproxy-roof-direct' }, provider: { outboundTag: 'aproxy-roof-wan' }, block: { outboundTag: 'aproxy-roof-block' }, spare: { outboundTag: 'aproxy-roof-spare' } };
 	let mine = [];
 	for (let r in own)
 		for (let k in [ 'domain', 'ip' ])
@@ -276,14 +277,33 @@ export function build(doc, o) {
 	if (rest != 'sub')
 		rules = [
 			{ type: 'field', ruleTag: 'rest', inboundTag: lan, ip: [ 'geoip:private' ], ...to.direct },
-			{ type: 'field', ruleTag: 'rest', network: 'tcp,udp', ...to[rest] }
+			{ type: 'field', ruleTag: 'rest', network: 'tcp,udp', ...to[fail && rest == 'vpn' ? fail : rest] }
 		];
+	else if (fail) {
+		let servers = map(proxies, (p) => p.tag), first = outbounds[0].tag in servers;
+		rules = map(rules, (r) => {
+			// Запросы DNS самого ядра закрывать незачем: сервер и так не отвечает
+			if (!r.balancerTag && !(r.outboundTag in servers) || fail == 'block' && r.inboundTag != null && !(lan[0] in r.inboundTag))
+				return r;
+			r = { ...r, ...to[fail] };
+			delete r.balancerTag;
+			return r;
+		});
+		// Без подходящего правила трафик ушёл бы в первый выход, то есть в сервер
+		if (first)
+			push(rules, { type: 'field', network: 'tcp,udp', ...to[fail] });
+	}
 	// Иначе правило по адресу не сработает для сайта, открытого по имени
 	if (length(filter(own, (r) => length(r.ip))))
 		routing.domainStrategy = 'IPOnDemand';
 
 	routing.rules = [
-		{ type: 'field', inboundTag: [ 'aproxy-roof-probe', 'aproxy-roof-fetch', 'aproxy-roof-fetch6', 'aproxy-roof-vpn-dns' ], ...vpn },
+		...(fail ? [
+			{ type: 'field', inboundTag: [ 'aproxy-roof-probe' ], ...vpn },
+			// Подписку и списки роутер скачивает напрямую
+			{ type: 'field', inboundTag: [ 'aproxy-roof-fetch', 'aproxy-roof-fetch6' ], ...to.direct },
+			{ type: 'field', inboundTag: [ 'aproxy-roof-vpn-dns' ], ...(fail == 'block' ? vpn : to[fail]) }
+		] : [ { type: 'field', inboundTag: [ 'aproxy-roof-probe', 'aproxy-roof-fetch', 'aproxy-roof-fetch6', 'aproxy-roof-vpn-dns' ], ...vpn } ]),
 		{ type: 'field', inboundTag: [ 'aproxy-roof-via' ], outboundTag: 'aproxy-roof-via-out' },
 		{ type: 'field', inboundTag: dnsins, outboundTag: 'aproxy-roof-dns-out' },
 		{ type: 'field', inboundTag: lan, port: '53', outboundTag: 'aproxy-roof-dns-out' },
@@ -295,18 +315,19 @@ export function build(doc, o) {
 	let free = (tag, mark) => ({ tag, protocol: 'freedom', streamSettings: { sockopt: { domainStrategy: o.ipv6 ? 'UseIPv4v6' : 'UseIPv4', ...(mark ? { mark } : {}) } } });
 	push(outbounds,
 		// Без метки, то есть мимо прямого маршрута: DNS провайдера и правила «Через провайдера»
-		free('aproxy-roof-direct', VIA), free('aproxy-roof-via-out', VIA_CHECK), free('aproxy-roof-wan'),
+		free('aproxy-roof-direct', VIA), free('aproxy-roof-via-out', VIA_CHECK), free('aproxy-roof-wan'), ...(fail == 'spare' ? [ free('aproxy-roof-spare', SPARE) ] : []),
 		{ tag: 'aproxy-roof-block', protocol: 'blackhole' },
 		// A и AAAA решает DNS из подписки, остальные типы идут через сервер.
 		{ tag: 'aproxy-roof-dns-out', protocol: 'dns',
 		  settings: {
 			rewriteNetwork: 'tcp', rewriteAddress: '1.1.1.1', rewritePort: 53,
-			rules: [ { action: 'hijack', qType: '1,28' }, { action: 'direct', qType: '12,15,16,33,35' }, { action: 'return', rCode: 0 } ]
+			rules: [ { action: 'hijack', qType: '1,28' }, ...(fail ? [] : [ { action: 'direct', qType: '12,15,16,33,35' } ]), { action: 'return', rCode: 0 } ]
 		  },
-		  streamSettings: { sockopt: { dialerProxy: filter(outbounds, is_proxy)[0].tag } } });
+		  ...(fail ? {} : { streamSettings: { sockopt: { dialerProxy: filter(outbounds, is_proxy)[0].tag } } }) });
 
 	let secure = { address: 'tcp://1.1.1.1', tag: 'aproxy-roof-vpn-dns' };
-	let dns = { ...(rest == 'vpn' || straight && !length(o.resolvers) ? { servers: [ secure ] }
+	let dns = { ...(fail && fail != 'block' && rest in [ 'sub', 'vpn' ] ? { servers: [ length(o.resolvers) ? 'localhost' : secure ] }
+		: rest == 'vpn' || straight && !length(o.resolvers) ? { servers: [ secure ] }
 		: straight ? { servers: [ 'localhost' ] } : c.dns ?? { servers: [ '1.1.1.1' ] }) };
 	// Имена прямых сайтов спрашиваем у провайдера, остальных через VPN
 	let first = [];
