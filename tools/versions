@@ -1,7 +1,7 @@
 OPENWRT=25.12.7
 OPENWRT_URL=https://downloads.openwrt.org/releases/$OPENWRT
 XRAY=26.11.9
-PKG_VERSION=0.2.0
+PKG_VERSION=0.3.0
 # sing-box-extended, роутер скачивает его сам
 SINGBOX=1.14.10-extended-2.7.6
 SINGBOX_URL=https://github.com/shtorm-7/sing-box-extended/releases/download

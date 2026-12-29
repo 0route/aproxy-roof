@@ -197,6 +197,21 @@ def define():
         x = r('ls /usr/share/aproxy-roof/geo'); assert 'roof-_sub-geosite.site.dat' in x, x
         P.sub, P.routing = good, None; refresh(); wait('как было', lambda: get('direct.example') == WAN4, 90); wait('файл удалён', lambda: 'roof-_' not in r('ls /usr/share/aproxy-roof/geo'), 40); own(); through()
 
+    def check_sets():
+        import re
+        src = open(ROOT + '/package/aproxy-roof/files/www/luci-static/resources/view/aproxy-roof/main.js').read(); src = src[src.index('const SETS = ['):]; src = src[:src.index('\n];')]
+        sets = [re.findall(r"'([^']+)'", l) for l in src.split('\n') if l.startswith('\t[')]; assert len(sets) > 15, len(sets)
+        own(150, rules=[dict(rule(x[1], *x[2:]), name=x[0]) for x in sets])
+        time.sleep(6); state('on', 90)
+        wait('все разделы есть', lambda: [x['missing'] + [x['error']] for x in json.loads(r('ubus call aproxy-roof settings'))['stock']] in ([], [[None]], [[None], [None]]), 60)
+        go = lambda h: json.loads(r('ubus -t 30 call aproxy-roof route \'{"host":"%s"}\'' % h)).get('name')
+        for h, n in (('www.youtube.com', 'YouTube'), ('149.154.167.50', 'Telegram'), ('66.22.200.1', 'Discord'), ('claude.ai', 'ai'), ('mediafilez.forgecdn.net', 'CurseForge'), ('api.oneme.ru', 'gov'), ('www.gosuslugi.ru', 'gov')): eq(go(h), n, h)
+
+    @test
+    def ready_sets():
+        """готовые наборы: все разделы существуют, конфиг принят, сайты попадают в свой набор"""
+        check_sets(); own(rules=[]); through()
+
     def check_lists():
         d = RUN + '/www/lists/'; open(d + 'sites.txt', 'w').write('# список\n0.0.0.0 vpn.example\n||reklama.example^\n'); open(d + 'nets.txt', 'w').write('45.90.3.2/32\n'); shutil.copy(C + '/geo/geosite.dat', d + 'big.dat')
         u = 'https://aproxy.net/lists/'; L = [{'name': 'sites', 'url': u + 'sites.txt'}, {'name': 'nets', 'url': u + 'nets.txt'}, {'name': 'big', 'url': u + 'big.dat'}, {'name': 'none', 'url': u + 'none.txt'}, {'name': 'many', 'url': u + 'many.dat'}]
@@ -207,6 +222,9 @@ def define():
         wait('список сайтов', lambda: get('vpn.example') == WAN4, 30); eq(get('direct.example'), VPN4, 'список адресов')
         eq(r('ls /usr/share/aproxy-roof/geo | grep roof').split(), ['roof-big.site.dat', 'roof-nets.ip.dat', 'roof-sites.site.dat']); assert int(r('wc -c < /usr/share/aproxy-roof/geo/roof-big.site.dat')) < 50000, 'из файла взято лишнее'
         assert VPN4 in M.panel.from_ip.get('/lists/sites.txt', []), ('загрузка мимо VPN', M.panel.from_ip.get('/lists/sites.txt'))
+        # Список прежний: ядро не перезапускается
+        core = lambda: r('pidof xray sing-box', False).stdout.split()
+        was = core(); eq(json.loads(r('ubus call aproxy-roof update_lists'))['ok'], True); wait('обновлено', lambda: not st()['loading'], 90); time.sleep(12); eq(core(), was, 'ядро перезапущено зря')
         # Список изменился
         open(d + 'sites.txt', 'w').write('drugoy.example\n'); eq(json.loads(r('ubus call aproxy-roof update_lists'))['ok'], True); wait('новый список', lambda: not st()['loading'], 90); wait('правило снято', lambda: get('vpn.example') == VPN4, 40)
         own(lists=[], rules=[]); wait('файлы удалены', lambda: not r('ls /usr/share/aproxy-roof/geo | grep roof', False).stdout, 20); through()
@@ -347,7 +365,7 @@ def define():
         r('killall -HUP dnsmasq'); time.sleep(6); t = time.time(); eq(home('dig +short @192.168.1.1 vpn.example').strip(), '45.90.3.1', 'DNS'); eq(home('dig +short @8.8.8.8 vpn.example').strip(), '45.90.3.1', 'чужой DNS'); eq(M.dns.asked('vpn.example', t, '45.90.0.1'), [], 'провайдер видел запрос'); eq(home('dig +short @192.168.1.1 direct.example').strip(), '45.90.3.2'); assert M.dns.asked('direct.example', t, '45.90.0.1'), 'прямое имя спросили не у провайдера'
         eq(udp('2a0f:9000:3::1', 6), '2a0f:9000:9::9', 'IPv6')
         r("ubus call aproxy-roof test '{\"kind\":\"ping\",\"names\":[]}'"); wait('проверка', lambda: not st()['testing'], 60); x = json.loads(r('ubus call aproxy-roof servers'))['results']; assert x['Sweden 🇸🇪']['delay'] > 0 and x['Finland HY2 🇫🇮']['delay'] == 0, x
-        check_rules(); check_lists()
+        check_rules(); check_sets(); check_lists()
         if r('uci -q get network.exit', False).stdout: check_via()
         def opens():
             try: return get('direct.example') == WAN4 and get('vpn.example') == WAN4

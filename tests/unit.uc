@@ -1,14 +1,14 @@
 // Проверки без роутера.
 'use strict';
 
-import { explain, summary } from 'aproxy-roof.route';
+import { explain, summary, sections } from 'aproxy-roof.route';
 import * as fs from 'fs';
 import { clean_url, host, geo_links } from 'aproxy-roof.sub';
 import { build, names, probe_url, pick, narrow, servers, test_config, test_names, endpoints, find } from 'aproxy-roof.xconf';
 import { parse_time, parse_sub, is_host, full, matcher } from 'aproxy-roof.util';
 import { lookup } from 'aproxy-roof.resolve';
 import { later } from 'aproxy-roof.http';
-import { load, is_dat, decode, walk, section, text_line, is_ip_entry } from 'aproxy-roof.geo';
+import { load, is_dat, decode, walk, section, text_line, is_ip_entry, has_domain, has_ip } from 'aproxy-roof.geo';
 import * as tunnel from 'aproxy-roof.tunnel';
 import { parse_item, compile, list_name, list_url, localize } from 'aproxy-roof.rules';
 import { convert } from 'aproxy-roof.sconf';
@@ -118,6 +118,9 @@ let wr = [ { ruleTag: 'own:x', domain: [ 'ext:roof-my.site.dat:ALL', 'keyword:tu
 	{ domain: [ 'geosite:telegram', 'regexp:^r[0-9]+\\.example$' ], outboundTag: 'd' }, { ip: [ 'geoip:private' ], outboundTag: 'd' } ];
 is('через что пойдёт сайт', [ where(wr, 'www.a.example'), where(wr, 'ba.example'), where(wr, 'mytube.example'), where(wr, 't.me'), where(wr, 'r12.example'), where(wr, 'b.example', [ '45.90.3.9' ]), where(wr, 'b.example', [ '45.90.3.9' ], 'IPOnDemand'), where(wr, 'b.example', [ '45.90.3.16' ], 'IPOnDemand'), where(wr, 't.me', [ '45.90.3.9' ], 'IPIfNonMatch'), where(wr, '10.1.2.3'), where(wr, 'b.example', [], 'IPOnDemand') ],
 	[ 'block own ext:roof-my.site.dat:ALL', 'vpn sub', 'block own keyword:tube', 'direct sub', 'direct sub', 'vpn sub', 'block own ext:roof-my.ip.dat:ADS', 'vpn sub', 'direct sub', 'direct sub', 'vpn sub' ]);
+let big = section('X', map([ 'site.example', '10.20.30.40/14', '45.90.3.9', '2001:db8::1/33' ], (x) => text_line(x)[1])), in_big = (h) => has_domain(big, h, { [h]: true, [substr(h, index(h, '.') + 1)]: true }, () => false, true);
+is('поиск по байтам', [ in_big('site.example'), in_big('www.site.example'), in_big('mysite.example'), in_big('ite.example'), map([ '10.23.255.255', '10.24.0.0', '45.90.3.9', '45.90.3.8', '2001:db8:7fff::5', '2001:db8:8000::5' ], (a) => has_ip(big, iptoarr(a))) ], [ true, true, false, false, [ true, false, true, false, true, false ] ]);
+is('нужные разделы', sections({ rules: [ { domain: [ 'geosite:a-!cn', 'ext:x.dat:b', 'c.example' ], ip: [ '!geoip:ru', 'geoip:!cn' ] } ] }), { 'geosite.dat': [ 'A-!CN' ], 'x.dat': [ 'B' ], 'geoip.dat': [ 'RU', 'CN' ] });
 for (let rest in [ 'sub', 'vpn', 'direct' ]) {
 	let x = build(doc, { ...base, own, rest });
 	summary(x);
@@ -131,6 +134,8 @@ let with_sets = (x) => { x.route.rule_set = map(keys(sets), (n) => ({ type: 'loc
 for (let rest in [ 'sub', 'vpn', 'direct' ])
 	fs.writefile(`/tmp/w/sb-${rest}.json`, sprintf('%J', with_sets(conv(build(doc, { ...base, own, rest })))));
 let kinds = json(fs.readfile('/tmp/t/kinds.json'));
+let neg = conv({ ...build(doc, { ...base, own, rest: 'sub' }), routing: { rules: [ { ip: [ 'geoip:!ru' ], outboundTag: 'aproxy-roof-wan' } ] } });
+is('sing-box: geoip:!ru', filter(neg.route.rules, (r) => r.type == 'logical')[0]?.rules, [ { rule_set: [ 'geoip.dat:ru' ], invert: true } ]);
 let sk = conv(test_config(kinds, map(servers(kinds), (s) => s.name), {}, false), { strict: true });
 is('sing-box: виды серверов', map(filter(sk.outbounds, (o) => o.type != 'direct'), (o) => [ o.tag, o.type, o.transport?.type, !!o.tls?.reality ]),
 	[ [ 'out0', 'vless', null, true ], [ 'out1', 'hysteria2', null, false ], [ 'out2', 'vless', 'xhttp', true ], [ 'out3', 'trojan', 'ws', false ], [ 'out4', 'shadowsocks', null, false ] ]);

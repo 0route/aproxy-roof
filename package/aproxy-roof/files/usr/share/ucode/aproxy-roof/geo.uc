@@ -152,22 +152,20 @@ export function load(path, codes) {
 	return out;
 };
 
-// Адрес или сеть -> [ байты, длина ]
 // Есть ли сайт в разделе. names: он сам и домены выше, other(вид, значение): проверка слов и выражений.
-// В списках рекламы сотни тысяч записей, поэтому полностью разбираем только слова и выражения
-export function has_domain(data, host, names, other) {
-	let at = 2 + ord(data, 1), end = length(data), sizes = {}, hit = false;
+// Сайты ищем сразу по байтам записи: в списках рекламы сотни тысяч строк, перебор занимает секунды.
+// plain: список из текста, слов и выражений в нём нет
+export function has_domain(data, host, names, other, plain) {
+	let hit = false, found = (kind, v) => length(v) < 128 && index(data, chr(8) + chr(kind) + field(2, v)) >= 0;
 	for (let n in names)
-		sizes[length(n)] = true;
-	while (at < end) {
+		if (found(2, n))
+			return true;
+	if (found(3, host))
+		return true;
+	// Остальное разбираем полностью, записи с сайтами перескакиваем
+	for (let at = 2 + ord(data, 1), end = plain ? 0 : length(data); at < end && !hit; ) {
 		let len = ord(data, at + 1), kind = ord(data, at + 3);
-		if (ord(data, at) == 18 && len < 128 && ord(data, at + 2) == 8 && (kind == 2 || kind == 3) && ord(data, at + 4) == 18) {
-			let size = ord(data, at + 5);
-			if (sizes[size]) {
-				let v = substr(data, at + 6, size);
-				if (kind == 2 ? names[v] : v == host)
-					return true;
-			}
+		if (ord(data, at) == 18 && len < 128 && ord(data, at + 2) == 8 && (kind == 2 || kind == 3)) {
 			at += 2 + len;
 			continue;
 		}
@@ -176,14 +174,28 @@ export function has_domain(data, host, names, other) {
 			break;
 		let next = (ord(data, at) & 7) == 2 ? l[1] + l[0] : l[1];
 		if (ord(data, at) == 18)
-			each(chr(10) + chr(0) + substr(data, at, next - at), (k, v) => !(hit = other(k, v)));
-		if (hit)
-			return true;
+			each(chr(10) + chr(0) + substr(data, at, next - at), (k, v) => !(hit = !(k in [ 2, 3 ]) && other(k, v)));
 		at = next;
 	}
+	return hit;
+};
+
+// Адрес без лишних битов: 1.2.3.4/24 -> 1.2.3.0
+function network(ip, bits) {
+	return map(ip, (b, i) => bits >= i * 8 + 8 ? b : bits <= i * 8 ? 0 : b & (255 << (i * 8 + 8 - bits)) & 255);
+}
+
+let ip_field = (ip, bits) => field(1, join('', map(ip, (b) => chr(b)))) + (bits ? chr(16) + number(bits) : '');
+
+// Есть ли адрес в разделе: ищем каждую сеть, в которую он может входить
+export function has_ip(data, ip) {
+	for (let bits = length(ip) * 8; bits >= 0; bits--)
+		if (index(data, field(2, ip_field(network(ip, bits), bits))) >= 0)
+			return true;
 	return false;
 };
 
+// Адрес или сеть -> [ байты, длина ]
 export function cidr(s) {
 	let m = match(s, /^([0-9a-fA-F.:]+)(\/([0-9]{1,3}))?$/), a = m ? iptoarr(m[1]) : null;
 	if (!a)
@@ -209,7 +221,7 @@ export function text_line(s) {
 	s = replace(replace(m ? m[2] : s, /^(\|\||\*\.|\.|domain:)/, ''), /\^.*$/, '');
 	let net = cidr(s);
 	if (net)
-		return [ 'ip', field(2, field(1, join('', map(net[0], (b) => chr(b)))) + chr(16) + number(net[1])) ];
+		return [ 'ip', field(2, ip_field(network(...net), net[1])) ];
 	return full(s, DOMAIN) ? [ 'domain', domain(s) ] : null;
 };
 

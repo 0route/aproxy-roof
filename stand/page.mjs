@@ -61,6 +61,11 @@ for (const [ locale, colorScheme ] of [ [ 'ru-RU', 'light' ], [ 'en-US', 'dark' 
 	await page.waitForTimeout(7000); if (!/почта\.рф/.test(await id('items').inputValue())) errs.push('обновление страницы стёрло правило');
 	await id('act').selectOption('direct'); await shot('rule-dialog'); await ok(); await closed(); await id('save').click(); await saved(); await view('правило сохранено');
 	if (!/vpn\.example, xn--/.test(await page.locator('[data-rule="0"]').innerText())) errs.push('адреса правила не приведены к имени сайта');
+	await id('add rule').click(); await id('set Telegram').click(); if (await id('name').inputValue() != 'Telegram' || await id('items').inputValue() != 'geosite:telegram\ngeoip:telegram') errs.push('набор не подставился');
+	await id('items').press('End'); await id('set ads').click(); if (await id('act').inputValue() != 'vpn' || await id('set Telegram').getAttribute('aria-pressed') != 'true') errs.push('второй набор сбил правило');
+	await shot('rule-sets'); await id('set Telegram').click(); if (await id('items').inputValue() != 'geosite:category-ads-all') errs.push('набор не убрался');
+	await id('dlg cancel').click(); await closed();
+	await id('add rule').click(); await id('set gov').click(); if (await id('act').inputValue() != 'direct') errs.push('действие набора не подставилось'); await id('dlg cancel').click(); await closed();
 	await id('add rule').click(); await id('items').fill('не сайт'); await ok(); await id('save').click(); await page.locator('.bar').getByText('Не понимаем запись').waitFor({ timeout: 10000 });
 	await id('edit 1').click(); await id('dlg del').click(); await closed(); await id('add list').click(); await id('lname').fill('my'); await id('lurl').fill('https://aproxy.net/aproxy-roof/install.sh'); await ok(); await id('save').click(); await saved();
 	await page.locator('[data-list="0"]').getByText('не текстовый список').waitFor({ timeout: 60000 }); await shot('rules');

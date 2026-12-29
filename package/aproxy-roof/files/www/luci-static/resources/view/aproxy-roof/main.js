@@ -59,7 +59,7 @@ const TEXT = {
 		direct_engine: 'sing-box не подошёл к этой подписке, интернет работает напрямую. Откройте «Настройки» и выберите ядро Xray.',
 		tabs: { main: 'Обзор', rules: 'Правила', set: 'Настройки', log: 'Журнал' }, sections: 'Разделы', save: 'Сохранить', discard: 'Не сохранять', unsaved: 'Изменения не сохранены', saved: 'Сохранено',
 		rules: 'Свои правила', rules_hint: 'Срабатывает первое подходящее правило сверху. Они важнее правил подписки.', no_rules: 'Своих правил нет, сайты идут по правилам подписки.',
-		add_rule: 'Добавить правило', act: { vpn: 'Через VPN', direct: 'Напрямую', provider: 'Через провайдера', block: 'Блокировать' }, act_label: 'Что делать', rule_name: 'Название', items: 'Сайты, адреса и списки, по одному в строке',
+		add_rule: 'Добавить правило', sets_label: 'Готовые наборы', sets: { ai: 'ИИ', blocked: 'Заблокированное в России', gov: 'Госуслуги и MAX', banks: 'Банки', ru: 'Российские сайты', ads: 'Реклама' }, act: { vpn: 'Через VPN', direct: 'Напрямую', provider: 'Через провайдера', block: 'Блокировать' }, act_label: 'Что делать', rule_name: 'Название', items: 'Сайты, адреса и списки, по одному в строке',
 		items_hint: 'Например: youtube.com, 1.2.3.0/24, geosite:telegram, geoip:ru. Свой список: имя или имя:раздел.', enabled: 'Включено', off_mark: 'выключено', remove: 'Удалить', higher: 'Выше', empty_rule: 'Пустое правило', more_items: 'и ещё %d',
 		rest: 'Весь остальной трафик', rest_label: 'Куда', from_sub: 'Брать маршрутизацию из подписки', from_sub_hint: 'Подписка решает, какие сайты открывать через VPN, а какие напрямую. Без галочки работают только ваши правила.',
 		stock_missing: 'Таких разделов нет, правила с ними пропускаются: %s', stock_error: 'Не все разделы списков скачались, правила с ними пока не действуют. Роутер повторит сам.', lists: 'Списки', lists_hint: 'Файлы geosite.dat и geoip.dat или текст с сайтами и адресами. Обновляются раз в неделю.', add_list: 'Добавить список', reload_lists: 'Обновить списки', new_list: 'Новый список', edit_list: 'Список', new_rule: 'Новое правило', edit_rule: 'Правило', add: 'Добавить', done: 'Готово', no_items: 'Добавьте хотя бы один сайт, адрес или список.', list_name_hint: 'Маленькие латинские буквы и цифры. По этому имени список вписывают в правило.', list_name: 'Имя', list_url: 'Ссылка',
@@ -140,7 +140,7 @@ const TEXT = {
 		direct_engine: 'sing-box does not work with this subscription, the internet works directly. Open Settings and switch the core to Xray.',
 		tabs: { main: 'Overview', rules: 'Rules', set: 'Settings', log: 'Log' }, sections: 'Sections', save: 'Save', discard: 'Discard', unsaved: 'Changes are not saved', saved: 'Saved',
 		rules: 'Your rules', rules_hint: 'The first matching rule from the top applies. They take priority over the subscription rules.', no_rules: 'No rules of your own, websites follow the subscription rules.',
-		add_rule: 'Add a rule', act: { vpn: 'Through VPN', direct: 'Directly', provider: 'Through the provider', block: 'Block' }, act_label: 'Action', rule_name: 'Name', items: 'Websites, addresses and lists, one per line',
+		add_rule: 'Add a rule', sets_label: 'Ready-made sets', sets: { ai: 'AI', blocked: 'Blocked in Russia', gov: 'Russian state services and MAX', banks: 'Russian banks', ru: 'Russian websites', ads: 'Ads' }, act: { vpn: 'Through VPN', direct: 'Directly', provider: 'Through the provider', block: 'Block' }, act_label: 'Action', rule_name: 'Name', items: 'Websites, addresses and lists, one per line',
 		items_hint: 'For example: youtube.com, 1.2.3.0/24, geosite:telegram, geoip:ru. Your own list: name or name:section.', enabled: 'Enabled', off_mark: 'disabled', remove: 'Delete', higher: 'Move up', empty_rule: 'Empty rule', more_items: 'and %d more',
 		rest: 'All other traffic', rest_label: 'Where to', from_sub: 'Take routing from the subscription', from_sub_hint: 'The subscription decides which websites go through the VPN and which go directly. Without this, only your own rules apply.',
 		stock_missing: 'These sections do not exist, rules with them are skipped: %s', stock_error: 'Some list sections were not downloaded, rules with them do not work yet. The router will retry.', lists: 'Lists', lists_hint: 'geosite.dat and geoip.dat files or plain text with websites and addresses. Updated once a week.', add_list: 'Add a list', reload_lists: 'Update lists', new_list: 'New list', edit_list: 'List', new_rule: 'New rule', edit_rule: 'Rule', add: 'Add', done: 'Done', no_items: 'Add at least one website, address or list.', list_name_hint: 'Lowercase Latin letters and digits. Use this name in a rule.', list_name: 'Name', list_url: 'Link',
@@ -320,6 +320,8 @@ const CSS = `
 .roof .opt:has(input[type=radio]:checked) { border-color:var(--v); background:color-mix(in srgb,var(--v) 10%,transparent); } .roof .opt input[type=radio] { flex:none; width:16px; height:16px; margin:2px 0 0; accent-color:var(--v); }
 .roof .opt > span { flex:1; min-width:0; } .roof .opt b, .roof .opt .hint { display:block; } .roof .opt .hint { font-weight:400; } .roof .opt select { margin-top:8px; } .roof .opt .lnk { margin:-8px -8px -8px 0; }
 .roof.dlg { max-width:none; display:grid; gap:12px; text-align:left; } .roof.dlg .ends { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; margin-top:4px; } .roof.dlg .ends .row { margin-left:auto; }
+.roof .sets { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; } .roof .set { min-height:32px; padding:0 12px; border:1px solid var(--edge); border-radius:16px; background:none; font-size:13px; font-weight:400; } .roof .set:hover { border-color:var(--v); }
+.roof .set[aria-pressed=true] { border-color:var(--v); background:var(--v); color:#fff; }
 .roof.dlg .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .roof.dlg .pickers { max-height:50vh; overflow:auto; }
 .roof .logbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 12px; margin:12px 0; } .roof .logbar .btn2 { margin-left:auto; } .roof .logbar select { width:auto; min-width:150px; }
 .roof .logs { margin-top:10px; border:1px solid var(--line); border-radius:8px; padding:8px 12px; font:12px/1.6 ui-monospace,Menlo,Consolas,monospace; max-height:70vh; overflow:auto; }
@@ -434,6 +436,27 @@ const mbit = (bps) => T.mbit.format((bps / 1e6).toLocaleString(lang, { maximumFr
 const day = (v) => new Date(v).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' });
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
+// Готовые наборы для окна правила: [ название, что делать, записи ]. Название: ключ T.sets или само имя
+const SETS = [
+	[ 'YouTube', 'vpn', 'geosite:youtube' ],
+	[ 'Telegram', 'vpn', 'geosite:telegram', 'geoip:telegram' ],
+	// Звонки идут по адресам, без имени сайта
+	[ 'Discord', 'vpn', 'geosite:discord', '66.22.192.0/18', '138.128.136.0/21', '5.200.14.128/25' ],
+	[ 'TikTok', 'vpn', 'geosite:tiktok' ],
+	[ 'Instagram, WhatsApp', 'vpn', 'geosite:meta', 'geoip:facebook' ],
+	[ 'X (Twitter)', 'vpn', 'geosite:twitter', 'geoip:twitter' ],
+	[ 'ai', 'vpn', 'geosite:category-ai-!cn' ],
+	[ 'Netflix', 'vpn', 'geosite:netflix', 'geoip:netflix' ],
+	[ 'Spotify', 'vpn', 'geosite:spotify' ],
+	[ 'Signal', 'vpn', 'geosite:signal' ],
+	[ 'CurseForge', 'vpn', 'geosite:curseforge', 'overwolf.com' ],
+	[ 'Roblox', 'vpn', 'geosite:roblox', '128.116.0.0/17', '209.206.40.0/21' ],
+	[ 'blocked', 'vpn', 'geosite:blocked-in-ru' ],
+	[ 'gov', 'provider', 'geosite:category-gov-ru', 'max.ru', 'oneme.ru', 'okcdn.ru' ],
+	[ 'banks', 'provider', 'geosite:category-bank-ru' ],
+	[ 'ru', 'provider', 'geosite:category-ru', 'geoip:ru' ],
+	[ 'ads', 'block', 'geosite:category-ads-all' ]
+];
 const NEW = { rule: () => ({ name: '', action: 'vpn', enabled: true, items: [] }), list: () => ({ name: '', url: '' }) };
 const when = (sec) => new Date(sec * 1000).toLocaleString(lang, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
@@ -783,11 +806,29 @@ return view.extend({
 
 	ruleDialog(old) {
 		const c = this.edit, r = old ? { ...old, items: [ ...old.items ] } : NEW.rule();
+		const name = this.input(r, 'name', 'name', { 'maxlength': '40' }), act = this.select(r.action, this.ways(r.action), (v) => r.action = v, 'act', true);
+		const items = h('textarea', { 'rows': '7', 'spellcheck': 'false', 'data-id': 'items', 'input': (ev) => { r.items = ev.target.value.split(/[\n,]+/).map(cleanItem).filter((s) => s && s[0] != '#'); mark(); } }, r.items.join('\n'));
+		const has = (list) => list.every((x) => r.items.some((y) => y.toLowerCase() == x));
+		const sets = SETS.map(([ key, action, ...list ]) => {
+			const title = T.sets[key] ?? key;
+			return [ h('button', { 'type': 'button', 'class': 'set', 'data-id': 'set ' + key, 'click': () => {
+				const on = has(list), first = !r.items.length;
+				r.items = on ? r.items.filter((x) => !list.includes(x.toLowerCase())) : [ ...r.items, ...list.filter((x) => !has([ x ])) ];
+				items.value = r.items.join('\n');
+				// Название и действие подставляем, пока правило пустое
+				if (!on && first && !r.name) {
+					name.value = r.name = title;
+					act.value = r.action = [ ...act.options ].some((o) => o.value == action) ? action : 'direct';
+				}
+				mark();
+			} }, title), list ];
+		});
+		const mark = () => sets.forEach(([ b, list ]) => b.setAttribute('aria-pressed', has(list)));
+		mark();
 		this.dialog(old ? T.edit_rule : T.new_rule, [
-			h('div', { 'class': 'two' },
-				this.field(T.rule_name, this.input(r, 'name', 'name', { 'maxlength': '40' })),
-				this.field(T.act_label, this.select(r.action, this.ways(r.action), (v) => r.action = v, 'act', true))),
-			this.field(T.items, h('textarea', { 'rows': '7', 'spellcheck': 'false', 'data-id': 'items', 'input': (ev) => { r.items = ev.target.value.split(/[\n,]+/).map(cleanItem).filter((s) => s && s[0] != '#'); } }, r.items.join('\n'))),
+			h('div', { 'class': 'field', 'role': 'group', 'aria-label': T.sets_label }, T.sets_label, h('div', { 'class': 'sets' }, sets.map(([ b ]) => b))),
+			h('div', { 'class': 'two' }, this.field(T.rule_name, name), this.field(T.act_label, act)),
+			this.field(T.items, items),
 			h('p', { 'class': 'note' }, T.items_hint),
 			h('label', { 'class': 'tick' }, h('input', { 'type': 'checkbox', 'checked': r.enabled ? '' : null, 'data-id': 'on', 'change': (ev) => r.enabled = ev.target.checked }), T.enabled)
 		], old ? T.done : T.add, () => {

@@ -1,7 +1,7 @@
 // Через что пойдёт сайт: разбор правил рабочего конфига в том же порядке, что у ядра.
 'use strict';
 
-import { each, has_domain, cidr } from 'aproxy-roof.geo';
+import { has_domain, has_ip, cidr } from 'aproxy-roof.geo';
 
 const list = (v) => v == null ? [] : type(v) == 'array' ? v : [ v ];
 
@@ -43,6 +43,19 @@ function has_port(spec, port) {
 	return false;
 }
 
+// Разделы списков, на которые ссылаются правила: { файл: [ разделы ] }
+export function sections(s) {
+	let out = {};
+	for (let r in s.rules)
+		for (let d in [ ...list(r.domain), ...list(r.domains), ...list(r.ip) ]) {
+			// «!» в начале и перед разделом это отрицание, а внутри имени его часть
+			let m = match(d, /^!?(ext:([^:]+)|geosite|geoip):!?(.+)$/s);
+			if (m)
+				push(out[m[2] ?? m[1] + '.dat'] ??= [], uc(m[3]));
+		}
+	return out;
+};
+
 // load(файл, раздел) -> данные раздела или null
 // -> { route, by: 'own' | 'rest' | 'service' | 'sub', name, item }
 export function explain(s, host, ips, load) {
@@ -70,11 +83,13 @@ export function explain(s, host, ips, load) {
 		if (kind != null)
 			return by_kind(kind, m?.[2] ?? d);
 		let data = section(d);
-		return data ? has_domain(data, host, parents, by_kind) : false;
+		return data ? has_domain(data, host, parents, by_kind, match(d, /^ext:.*:ALL$/s) != null) : false;
 	};
 	let address = (d) => {
+		if (!length(nets))
+			return false;
 		let not = substr(d, 0, 1) == '!' || index(d, ':!') > 0, ok = false;
-		d = replace(d, '!', '');
+		d = replace(d, /^!|:!/, (x) => x == '!' ? '' : ':');
 		let net = cidr(d);
 		if (net)
 			ok = length(filter(nets, (a) => in_net(a, ...net))) > 0;
@@ -82,9 +97,9 @@ export function explain(s, host, ips, load) {
 			let data = match(d, /^(ext:[^:]+|geoip):/) ? section(d) : null;
 			if (!data)
 				return false;
-			each(data, (bits, v) => !(ok = length(filter(nets, (a) => in_net(a, map(split(v, ''), (c) => ord(c)), bits))) > 0));
+			ok = length(filter(nets, (a) => has_ip(data, a))) > 0;
 		}
-		return length(nets) > 0 && ok != not;
+		return ok != not;
 	};
 
 	// Открытие сайта: TCP, порт 443, протокол виден

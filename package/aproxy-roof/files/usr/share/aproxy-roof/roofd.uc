@@ -828,8 +828,8 @@ function lists_done() {
 			lists_retry = time() + 1800;
 			log_warn('list %s: %s', l.name, r.error);
 		} else {
-			// Ничего не взяли и раньше не было: перезапускать ядро незачем
-			fresh = fresh || r.count > 0 || lists[l.name]?.count > 0;
+			// Файлы прежние и уже были в работе: перезапускать ядро незачем
+			fresh = fresh || r.changed || !lists[l.name]?.at;
 			lists[l.name] = { url: l.url, at: time(), count: r.count, codes: r.codes, want: r.want };
 			log('list %s: loaded, %d entries', l.name, r.count ?? 0);
 		}

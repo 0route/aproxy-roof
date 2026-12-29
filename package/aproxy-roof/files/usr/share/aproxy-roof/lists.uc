@@ -1,6 +1,6 @@
 // Загрузка списков и ядра sing-box. Группа aproxy-roof: пока VPN включён, загрузки идут через него.
 // Вход:  RUN/lists.json { lists: [ { name, url, want: [разделы] } ], core: ставить sing-box }
-// Выход: GEO/roof-<имя>.{site,ip}.dat, RUN/lists.out { имя: { error | count, codes, want }, '@core': { error } }
+// Выход: GEO/roof-<имя>.{site,ip}.dat, RUN/lists.out { имя: { error | count, codes, want, changed }, '@core': { error } }
 'use strict';
 
 import * as fs from 'fs';
@@ -15,18 +15,23 @@ let job = parse(read(RUN + '/lists.json') ?? '') ?? {}, out = {};
 fs.writefile('/proc/self/oom_score_adj', '900');
 let quote = (s) => "'" + replace(s, /'/g, '') + "'";
 
+// changed: файл стал другим, ядру нужен перезапуск
+let changed;
 function store(name, ip, data) {
-	let path = `${GEO}/${file(name, ip)}`;
+	let path = `${GEO}/${file(name, ip)}`, was = fs.stat(path)?.inode;
 	if (!length(data)) {
 		fs.unlink(path);
+		changed ||= !!was;
 		return true;
 	}
 	if (free_space(GEO) < length(data) + 3145728 || !write(path, data))
 		return false;
+	changed ||= fs.stat(path)?.inode != was;
 	return fs.chmod(path, 0644);
 }
 
 function list(l) {
+	changed = false;
 	let p = fs.popen(`wget -qO- -T 30 ${quote(l.url)} 2>/dev/null`, 'r');
 	let head = p.read(65536) ?? '', pending = head, read = (n) => {
 		let d = pending;
@@ -83,7 +88,7 @@ function list(l) {
 	let r = done({ count, codes, want: l.want });
 	if (!r.error && (!store(l.name, false, join('', keep['0'])) || !store(l.name, true, join('', keep['1']))))
 		return { error: 'no_space' };
-	return r;
+	return r.error ? r : { ...r, changed };
 }
 
 // Сразу на флеш, минуя память: файл занимает около 100 МБ
@@ -116,7 +121,14 @@ function core() {
 if (job.core)
 	out['@core'] = core();
 for (let l in job.lists ?? []) {
-	out[l.name] = list(l);
+	let r = list(l);
+	// После сохранения настроек ядро перезапускается, и загрузка может оборваться
+	for (let ms in [ 3000, 8000 ])
+		if (r.error == 'download') {
+			sleep(ms);
+			r = list(l);
+		}
+	out[l.name] = r;
 	write(RUN + '/lists.out', sprintf('%J', out));
 }
 write(RUN + '/lists.out', sprintf('%J', out));

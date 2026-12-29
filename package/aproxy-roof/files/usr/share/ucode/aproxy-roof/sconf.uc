@@ -218,7 +218,9 @@ function condition(r, set) {
 	for (let x in [ [ r.domain ?? r.domains, domains ], [ r.ip, ips ] ]) {
 		if (x[0] == null)
 			continue;
-		let not = filter(list(x[0]), (d) => substr(d, 0, 1) == '!'), yes = filter(list(x[0]), (d) => substr(d, 0, 1) != '!');
+		// «geoip:!ru» то же, что «!geoip:ru»
+		let all = map(list(x[0]), (d) => replace(d, /^(geoip|ext:[^:]+):!/, '!$1:'));
+		let not = filter(all, (d) => substr(d, 0, 1) == '!'), yes = filter(all, (d) => substr(d, 0, 1) != '!');
 		let c = x[1](yes, set);
 		if (length(c))
 			push(parts, c);

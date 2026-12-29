@@ -37,7 +37,7 @@ All of this is optional. See the Rules and Settings tabs.
 
 ![Settings tab](docs/settings-en.png)
 
-**Your rules** send websites and addresses through the VPN, directly, through the provider past the direct route, or block them. They are checked from top to bottom, before the subscription rules. One entry per line:
+**Your rules** send websites and addresses through the VPN, directly, through the provider past the direct route, or block them. They are checked from top to bottom, before the subscription rules. For YouTube, Telegram, Discord, AI and other popular services there are ready-made sets in the rule window. One entry per line:
 
 | Entry | Matches |
 |---|---|
