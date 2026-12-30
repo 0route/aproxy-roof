@@ -286,6 +286,37 @@ def define():
         choose(''); time.sleep(2); state('on', 60); through()
 
     @test
+    def blink():
+        """сервер замолчал и сразу ответил, пока готовился запасной конфиг: остаёмся на VPN, ядро не трогаем"""
+        one = '45.90.1.11'; f = '/usr/share/aproxy-roof/prepare.uc'; seen = lambda: r('logread').count('no response, reconnecting')
+        eq(json.loads(r('ubus call aproxy-roof choose ' + shlex.quote(json.dumps({'name': 'Sweden 🇸🇪'}, ensure_ascii=False)))), {'ok': True}); time.sleep(2); state('on', 60); own(on_fail='direct', rules=[rule('vpn', 'vpn.example')]); time.sleep(62)
+        r(f"cp {f} /tmp/prepare.orig; sed -i \"/aproxy-roof.engine';$/a system('sleep 15');\" {f}"); assert "system('sleep 15')" in r(f'cat {f}')
+        p, n = pid(), seen()
+        try:
+            M.vpn.p[one].kill(); M.vpn.p[one].wait()
+            try: wait('сервер замолчал', lambda: seen() > n, 90)
+            finally: M.vpn.start(one)
+            time.sleep(40); s = st(); eq((s['state'], s['rules'], get('vpn.example')), ('on', False, VPN4)); eq(pid(), p, 'перезапуск без причины')
+        finally: r(f'cp /tmp/prepare.orig {f}; rm /tmp/prepare.orig')
+        r('ubus call aproxy-roof choose \'{"name":""}\''); time.sleep(2); state('on', 60); own(on_fail='direct', rules=[]); through()
+
+    @test
+    def shut():
+        """VPN выключен кнопкой: сайты с «закрыть» закрыты и ни разу не открылись напрямую, остальное у провайдера"""
+        turn = lambda on: r("ubus call aproxy-roof set_enabled '%s'" % json.dumps({'enabled': on})); log = f'{RUN}/leak2'
+        rules = [rule('provider', 'direct.example'), rule('vpn', 'vpn.example'), rule('vpn', 'www.gstatic.com', on_fail='provider')]
+        for fail, rs in (('block', rules), ('direct', [rules[0], {**rules[1], 'on_fail': 'block'}, rules[2]])):
+            own(on_fail=fail, rules=rs); eq(get('vpn.example'), VPN4)
+            home(f'rm -f {log}; (while [ ! -e {log}.stop ]; do curl -4 -s -m 3 http://vpn.example/ >> {log}; echo >> {log}; sleep 0.2; done; rm {log}.stop) >/dev/null 2>&1 &')
+            turn(False); wait('остальное открыто', lambda: home('curl -4 -s -m 4 http://www.gstatic.com/', False).stdout.strip() == WAN4, 60); time.sleep(3)
+            s = st(); eq((s['state'], s['shut'], s['blocked'], get('direct.example'), home('curl -4 -s -m 5 http://45.90.3.1/').strip(), blocked('vpn.example')), ('off', True, False, WAN4, WAN4, True)); eq(route_of('vpn.example')[0], 'block')
+            p = pid(); time.sleep(25); eq(pid(), p, 'перезапуск без причины'); r(f'kill -9 $(pidof xray)', False); time.sleep(1); wait('ядро поднялось', lambda: pid() not in ('', p), 60); wait('остальное открыто', lambda: home('curl -4 -s -m 4 http://direct.example/', False).stdout.strip() == WAN4, 40); eq(blocked('vpn.example'), True)
+            turn(True); state('on', 90); turn(False); time.sleep(1); turn(True); time.sleep(12); state('on', 90); wait('VPN', lambda: home('curl -4 -s -m 4 http://vpn.example/', False).stdout.strip() == VPN4, 30); time.sleep(2)
+            home(f'touch {log}.stop'); time.sleep(4); eq(set(open(log).read().split()), {VPN4}, 'сайт с «закрыть»')
+        turn(False); time.sleep(3); eq(settings(on_fail='direct', rules=[]), {'ok': True}); wait('всё напрямую', lambda: home('curl -4 -s -m 4 http://vpn.example/', False).stdout.strip() == WAN4, 30); eq((st()['shut'], pid()), (False, ''))
+        turn(True); state('on', 90); through()
+
+    @test
     def redial():
         """провайдер переподключил с новым адресом: ядро перезапущено сразу, а не после проверок"""
         p = pid(); r('uci set network.wan.ipaddr=45.90.0.3; uci commit network; service network reload', False); t = time.time()

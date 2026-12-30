@@ -58,7 +58,7 @@ All of this is optional. See the Rules and Settings tabs.
 
 **Where a website goes.** Add a website on the Rules tab to see whether it goes through the VPN, directly or is blocked, and which rule decides it.
 
-**If the VPN is down**, the router lets traffic go directly, switches to another connection or blocks the internet. After the router starts, traffic may go directly for a few seconds until the service is running, whichever option is chosen.
+**If the VPN is down**, the router lets traffic go directly, switches to another connection or blocks the internet. If you turn the VPN off yourself, blocking applies only to websites from “Through VPN” rules. After the router starts, traffic may go directly for a few seconds until the service is running, whichever option is chosen.
 
 Your own rules still apply during that time. For a “Through VPN” rule you can choose separately where its websites go without the VPN: directly, through the provider or nowhere. If at least one rule closes its websites, the whole internet is closed while Xray or sing-box restarts, usually for a few seconds. If the core does not start within 30 seconds, the common option applies to all websites, because the router cannot tell them apart without it.
 

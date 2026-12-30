@@ -73,7 +73,7 @@ const TEXT = {
 		
 		blocked: 'Интернет для устройств дома закрыт, пока VPN не заработает. Так выбрано в настройках.',
 		spare: 'VPN не отвечает, интернет пока идёт через %s. Роутер сам вернётся на VPN.',
-		on_fail: 'Если VPN не работает', fail_direct: 'Пускать напрямую', fail_via: 'Перенаправить на %s', fail_via_hint: 'Пока VPN не заработает, дом выходит через это подключение. Если не работает и оно, интернет закрыт. Имена сайтов роутер в это время спрашивает как обычно, у провайдера.', fail_block: 'Закрыть интернет', fail_direct_hint: 'Интернет не пропадёт, но сайты увидят ваш настоящий адрес.', fail_block_hint: 'Пока VPN не заработает, интернета дома не будет, кроме устройств без VPN. Страница роутера откроется по его адресу. Сразу после включения роутера, до запуска службы, трафик несколько секунд может идти напрямую.',
+		on_fail: 'Если VPN не работает', fail_direct: 'Пускать напрямую', fail_via: 'Перенаправить на %s', fail_via_hint: 'Пока VPN не заработает, дом выходит через это подключение. Если не работает и оно, интернет закрыт. Имена сайтов роутер в это время спрашивает как обычно, у провайдера.', fail_block: 'Закрыть интернет', fail_direct_hint: 'Интернет не пропадёт, но сайты увидят ваш настоящий адрес.', fail_block_hint: 'Пока VPN не заработает, интернета дома не будет, кроме устройств без VPN. Если выключить VPN кнопкой, закрыты будут только сайты из правил «Через VPN». Страница роутера откроется по его адресу. Сразу после включения роутера, до запуска службы, трафик несколько секунд может идти напрямую.',
 		exclude: 'Исключить из автовыбора', exclude_hint: 'Регулярное выражение по имени сервера, например «ОБХОД|[0-9]+ *Гб» для серверов с лимитом трафика. Вручную такой сервер выбрать можно.', excluded: 'Подходят: %s', excluded_none: 'Ни один сервер не подходит.',
 		log_from: 'Источник', log_all: 'Все', log_core: 'Xray или sing-box', log_level: 'Подробность', log_level_error: 'Уровень не сохранился. Попробуйте ещё раз.', log_hint: 'Новое сверху, хранится в памяти до перезагрузки роутера. Смена подробности перезапускает ядро, связь прервётся на несколько секунд. На info и debug видны адреса открытых сайтов.', log_save: 'Скачать', log_empty: 'Записей пока нет.', log_error: 'Журнал не открылся. Обновите страницу.',
 		no_devices: 'Других устройств роутер пока не видит.', 
@@ -81,11 +81,11 @@ const TEXT = {
 		engine: 'Ядро', xray_hint: 'Подходит почти всем.', sb_hint: 'Сборка sing-box-extended с GitHub, скачивается отдельно, %d МБ. Занимает больше памяти.', sb_wait: 'Скачиваем sing-box. Пока работает Xray.', sb_update: 'Обновить sing-box до %s',
 		sb_errors: { no_space: 'На роутере мало места для sing-box, работает Xray.', other: 'sing-box не скачался, работает Xray.' }, retry: 'Повторить',
 		bad: { exclude: 'В выражении для автовыбора ошибка. Проверьте скобки.', item: 'Не понимаем запись «%s». Нужен сайт, адрес, geosite:раздел, geoip:раздел или имя списка.', list_name: 'Имя списка «%s» не подходит. Нужны маленькие латинские буквы и цифры, без повторов.', list_url: 'У списка «%s» неверная ссылка. Она начинается с https://', rule: 'Правило «%s» пустое. Добавьте сайты или удалите его.', many: 'Слишком много записей. Соберите их в список и дайте ссылку на него.', via: 'Интерфейс «%s» не подходит.', dns: 'dnscrypt-proxy2 не найден на роутере.', ports: 'Неверные порты. Нужны числа от 1 до 65535, не больше 16.', other: 'Не удалось сохранить. Попробуйте ещё раз.' },
-		joining: 'Подключаемся', joining_to: 'Подключаемся: %s', stages: { prepare: 'Готовим настройки', start: 'Запускаем ядро', check: 'Проверяем связь' }, turning_off: 'Выключаем',
+		joining: 'Подключаемся', joining_to: 'Подключаемся: %s', stages: { prepare: 'Готовим настройки', start: 'Запускаем ядро', check: 'Проверяем связь' }, turning_off: 'Выключаем', turn_off: 'Выключить VPN?', turn_off_ok: 'Выключить', turn_off_text: 'Сайты из правил «Через VPN», для которых выбрано «Закрыть», не будут открываться, пока вы не включите VPN. Остальное пойдёт через провайдера. При переключении интернет пропадёт на несколько секунд.', off_shut: 'Сайты из правил «Через VPN» закрыты, остальное идёт через провайдера.',
 		instead: '%s не отвечает, пока работает %s. Роутер вернётся на него сам.', instead_auto: '%s не отвечает, пока работает автовыбор. Роутер вернётся на него сам.', connected: 'Подключён', no_link: 'Не отвечает', in_use: 'Работает сейчас',
 		rules_live: 'Ваши правила продолжают действовать.', rest_direct: 'Остальное, что шло через VPN, идёт напрямую.', rest_blocked: 'Остальное, что шло через VPN, закрыто.', rest_spare: 'Остальное, что шло через VPN, идёт через %s.',
 		applying: 'Применяем', applied: 'Сохранено и работает',
-		rule_fail: 'Если VPN не работает', rule_fail_same: 'Как в настройках: %s', rule_fail_note: 'без VPN: %s', rule_fail_hint: 'Действует, когда серверы не отвечают. Общая настройка для остальных сайтов: «Настройки», «Если VPN не работает». С вариантом «Закрыть» на время перезапуска ядра закрывается весь интернет, обычно на несколько секунд.',
+		rule_fail: 'Если VPN не работает', rule_fail_same: 'Как в настройках: %s', rule_fail_note: 'без VPN: %s', rule_fail_hint: 'Действует, когда серверы не отвечают. «Закрыть» действует и при выключенном VPN. Общая настройка для остальных сайтов: «Настройки», «Если VPN не работает». С вариантом «Закрыть» на время перезапуска ядра закрывается весь интернет, обычно на несколько секунд.',
 		fails: { direct: 'напрямую', provider: 'через провайдера', block: 'закрыть' },
 		keep: 'Если выбранный сервер не отвечает', keep_no: 'Временно взять другой', keep_no_hint: 'Роутер переподключится, потом перейдёт на автовыбор или другой сервер. Когда выбранный ответит, вернётся на него.', keep_yes: 'Ждать этот сервер', keep_yes_hint: 'Другие серверы не используются. Пока он молчит, действует настройка «Если VPN не работает».',
 		errors: {
@@ -162,7 +162,7 @@ const TEXT = {
 		
 		blocked: 'The internet is closed for home devices until the VPN works. This is chosen in the settings.',
 		spare: 'The VPN does not respond, traffic goes through %s for now. The router will switch back to the VPN by itself.',
-		on_fail: 'If the VPN is down', fail_direct: 'Go directly', fail_via: 'Switch to %s', fail_via_hint: 'Until the VPN works, home devices go through this connection. If it is down too, the internet is closed. During this time the router looks up website names as usual, at your provider.', fail_block: 'Close the internet', fail_direct_hint: 'The internet stays on, but websites will see your real address.', fail_block_hint: 'Until the VPN works there is no internet at home, except for devices without VPN. The router page opens by its address. Right after the router starts, traffic may go directly for a few seconds until the service is up.',
+		on_fail: 'If the VPN is down', fail_direct: 'Go directly', fail_via: 'Switch to %s', fail_via_hint: 'Until the VPN works, home devices go through this connection. If it is down too, the internet is closed. During this time the router looks up website names as usual, at your provider.', fail_block: 'Close the internet', fail_direct_hint: 'The internet stays on, but websites will see your real address.', fail_block_hint: 'Until the VPN works there is no internet at home, except for devices without VPN. If you turn the VPN off yourself, only websites from “Through VPN” rules are closed. The router page opens by its address. Right after the router starts, traffic may go directly for a few seconds until the service is up.',
 		exclude: 'Exclude from automatic', exclude_hint: 'A regular expression for the server name, for example “[0-9]+ *GB” for servers with a traffic limit. You can still choose such a server yourself.', excluded: 'Matches: %s', excluded_none: 'No server matches.',
 		log_from: 'Source', log_all: 'All', log_core: 'Xray or sing-box', log_level: 'Level', log_level_error: 'The level was not saved. Try again.', log_hint: 'Newest first, kept in memory until the router restarts. Changing the level restarts the core and drops connections for a few seconds. On info and debug the log shows visited websites.', log_save: 'Download', log_empty: 'Nothing here yet.', log_error: 'The log did not open. Reload the page.',
 		no_devices: 'The router does not see any other devices yet.', 
@@ -170,11 +170,11 @@ const TEXT = {
 		engine: 'Core', xray_hint: 'Suits almost everyone.', sb_hint: 'The sing-box-extended build from GitHub, a separate %d MB download. Uses more memory.', sb_wait: 'Downloading sing-box. Xray is used for now.', sb_update: 'Update sing-box to %s',
 		sb_errors: { no_space: 'Not enough space on the router for sing-box, Xray is used.', other: 'sing-box was not downloaded, Xray is used.' }, retry: 'Try again',
 		bad: { exclude: 'The expression for automatic choice has an error. Check the brackets.', item: 'Can’t read the entry “%s”. Use a website, an address, geosite:section, geoip:section or a list name.', list_name: 'The list name “%s” is not allowed. Use lowercase Latin letters and digits, without repeats.', list_url: 'The link of the list “%s” is wrong. It starts with https://', rule: 'The rule “%s” is empty. Add websites or delete it.', many: 'Too many entries. Put them into a list and add a link to it.', via: 'The interface “%s” can’t be used.', dns: 'dnscrypt-proxy2 was not found on the router.', ports: 'Wrong ports. Use numbers from 1 to 65535, up to 16.', other: 'Could not save. Please try again.' },
-		joining: 'Connecting', joining_to: 'Connecting: %s', stages: { prepare: 'Preparing the settings', start: 'Starting the core', check: 'Checking the connection' }, turning_off: 'Turning off',
+		joining: 'Connecting', joining_to: 'Connecting: %s', stages: { prepare: 'Preparing the settings', start: 'Starting the core', check: 'Checking the connection' }, turning_off: 'Turning off', turn_off: 'Turn the VPN off?', turn_off_ok: 'Turn off', turn_off_text: 'Websites from “Through VPN” rules set to “Close” will not open until you turn the VPN on. Everything else will go through the provider. The internet will drop for a few seconds while switching.', off_shut: 'Websites from “Through VPN” rules are closed, everything else goes through the provider.',
 		instead: '%s does not answer, %s is used for now. The router will switch back by itself.', instead_auto: '%s does not answer, automatic choice is used for now. The router will switch back by itself.', connected: 'Connected', no_link: 'No answer', in_use: 'In use now',
 		rules_live: 'Your rules still apply.', rest_direct: 'Everything else that used the VPN goes directly.', rest_blocked: 'Everything else that used the VPN is closed.', rest_spare: 'Everything else that used the VPN goes through %s.',
 		applying: 'Applying', applied: 'Saved and working',
-		rule_fail: 'If the VPN is down', rule_fail_same: 'As in the settings: %s', rule_fail_note: 'without VPN: %s', rule_fail_hint: 'Applies when the servers do not answer. The common option for other websites: Settings, “If the VPN is down”. With “Close”, the whole internet is closed while the core restarts, usually for a few seconds.',
+		rule_fail: 'If the VPN is down', rule_fail_same: 'As in the settings: %s', rule_fail_note: 'without VPN: %s', rule_fail_hint: 'Applies when the servers do not answer. “Close” also applies while the VPN is turned off. The common option for other websites: Settings, “If the VPN is down”. With “Close”, the whole internet is closed while the core restarts, usually for a few seconds.',
 		fails: { direct: 'directly', provider: 'through the provider', block: 'close' },
 		keep: 'If the chosen server does not answer', keep_no: 'Use another one for now', keep_no_hint: 'The router reconnects, then switches to automatic choice or another server. It returns to the chosen server once that one answers.', keep_yes: 'Wait for this server', keep_yes_hint: 'Other servers are not used. While it is silent, the “If the VPN is down” option applies.',
 		errors: {
@@ -586,6 +586,8 @@ return view.extend({
 		const name = s?.server != null ? parseName(s.server).title : null;
 		if (state == 'on' && s.current != null)
 			return s.current ? T.instead.format(name ?? T.auto, parseName(s.current).title) : T.instead_auto.format(name ?? T.auto);
+		if (state == 'off' && s.shut && !(s.blocked && s.error))
+			return T.off_shut;
 		if (s?.rules)
 			return T.rules_live + ' ' + (s.blocked ? T.rest_blocked : s.spare ? T.rest_spare.format(s.spare) : T.rest_direct);
 		if (s?.blocked)
@@ -621,7 +623,7 @@ return view.extend({
 				joining && state == 'on' ? null : h('p', {}, this.story(s, state))),
 			facts.length ? h('dl', { 'class': 'facts' }, facts) : null,
 			live ? h('button', { 'class': 'switch', 'role': 'switch', 'data-id': 'switch', 'aria-checked': (this.wish ?? s.enabled) ? 'true' : 'false', 'aria-label': T.switch_label, 'aria-busy': this.wish != null ? 'true' : null, 'disabled': this.wish != null ? '' : null,
-				'click': () => this.turn(!s.enabled) }) : null,
+				'click': () => s.enabled && s.shut ? this.dialog(T.turn_off, h('p', {}, T.turn_off_text), T.turn_off_ok, () => { this.turn(false); }) : this.turn(!s.enabled) }) : null,
 			joining && this.wish !== false ? h('ol', { 'class': 'steps' }, steps.map((k, i) => h('li', { 'class': i < at ? 'done' : i == at ? 'now' : '', 'aria-current': i == at ? 'step' : null }, T.stages[k]))) : null
 		];
 	},
@@ -1365,7 +1367,7 @@ return view.extend({
 		const live = s?.linked && LIVE.includes(state) && d?.servers?.length;
 		const joining = this.joining(s, state);
 		this.heroBox.className = 'hero' + (joining ? ' join' : state == 'on' ? ' on' : [ 'off', 'unlinked', 'starting' ].includes(state) ? '' : ' warn');
-		this.put(this.heroBox, [ state, s?.via, s?.via_ok, s?.error, s?.engine, s?.enabled, s?.server, s?.delay, s?.expires_at, s?.traffic_left, s?.blocked, s?.spare, s?.rules, s?.current, joining && [ s?.stage, this.wish ] ], () => this.hero(s, state));
+		this.put(this.heroBox, [ state, s?.via, s?.via_ok, s?.error, s?.engine, s?.enabled, s?.server, s?.delay, s?.expires_at, s?.traffic_left, s?.blocked, s?.spare, s?.rules, s?.shut, s?.current, joining && [ s?.stage, this.wish ] ], () => this.hero(s, state));
 		this.live = !!live;
 		this.siteBox.style.display = live && this.tab == 'rules' ? '' : 'none';
 		for (const box of [ this.serverBox, this.speedBox, this.adBox ])

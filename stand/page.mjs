@@ -71,6 +71,9 @@ for (const [ locale, colorScheme ] of [ [ 'ru-RU', 'light' ], [ 'en-US', 'dark' 
 	// серверы пропали: правила действуют
 	const stand = (c) => writeFileSync(D + '../.run/cmd', c);
 	stand('vpn.stop()'); await page.getByText('Ваши правила продолжают действовать').waitFor({ timeout: 120000, state: 'attached' }); await tab('main'); await shot('reserve'); stand('vpn.start()'); await state('on'); await tab('rules');
+	// выключение с правилом «закрыть»: предупреждение, потом статус
+	await tab('main'); await sw.click(); await page.locator('.dlg').getByText('не будут открываться').waitFor(); await shot('turn-off'); await id('dlg cancel').click(); await closed(); if (await sw.getAttribute('aria-checked') != 'true') errs.push('отмена выключила VPN');
+	await sw.click(); await ok(); await closed(); await state('off'); await page.getByText('остальное идёт через провайдера').waitFor({ timeout: 20000 }); await page.waitForTimeout(12000); await shot('off-shut'); await sw.click(); await state('on'); await tab('rules');
 	await id('edit 1').click(); if (await id('rule fail').inputValue() != 'block') errs.push('действие при обрыве не сохранилось'); await id('dlg del').click(); await closed(); await id('save').click(); await saved();
 	// роутер пропал из сети
 	await page.route('**/ubus/**', (r) => r.abort()); await page.getByText('Роутер не отвечает').waitFor({ timeout: 40000, state: 'attached' }); await page.unroute('**/ubus/**'); await tab('main'); await state('on'); await tab('rules');

@@ -60,6 +60,7 @@ let vpn = {
 	stalled: {},       // сервер: до какого времени его не трогать
 	reserve: false,    // работает запасной конфиг: правила действуют, VPN заменён
 	no_reserve: false, // запасной конфиг не принят
+	off: false,        // работает конфиг выключенного VPN: его сайты закрыты, остальное у провайдера
 	heal_wait: HEAL, back_at: 0, back_wait: BACK, back_done: 0,
 	hold: 0, net_id: null
 };
@@ -228,6 +229,9 @@ let spare_name = () => index(opt.on_fail, 'via:') == 0 ? substr(opt.on_fail, 4) 
 let rules_on = () => length(filter(opt.rules, (r) => r.enabled)) > 0;
 // Есть правило, которое без VPN должно быть закрыто
 let strict = () => opt.on_fail != 'block' && length(filter(opt.rules, (r) => r.enabled && r.on_fail == 'block')) > 0;
+// VPN выключен кнопкой, но эти правила «Через VPN» велено закрывать: ядро остаётся работать только ради них
+let shut_rule = (r) => r.enabled && r.action == 'vpn' && (r.on_fail ?? opt.on_fail) == 'block';
+let shut = () => linked() && fs.access(SUB) && length(filter(opt.rules, shut_rule)) > 0;
 let effective = () => vpn.temp ? vpn.temp.name : st.server;
 
 function calm() {
@@ -242,7 +246,7 @@ function calm() {
 // Закрыть интернет или пустить через запасное подключение. Запрет стоит и при работающем VPN, на случай остановки Xray
 function block_sync() {
 	let held = !vpn.up && time() < vpn.hold, inside = vpn.up && vpn.reserve;
-	let d = (opt.on_fail != 'direct' || held) && opt.enabled && linked() ? lan_devices() : [], own = vpn.up ? vpn.meta?.own ?? [] : [];
+	let d = (opt.enabled ? opt.on_fail != 'direct' || held : (opt.on_fail == 'block' || held) && shut()) && linked() ? lan_devices() : [], own = vpn.up ? vpn.meta?.own ?? [] : [];
 	let to = length(d) && !held && (!vpn.up || inside) ? via_info(interfaces(), spare_name()) : null, closed = inside && !to && !!spare_name();
 	let key = length(d) ? sprintf('%J', [ d, opt.out, vpn.up, own, to, closed ]) : null;
 	if (key === blocked && (!key || net.blocking(to)))
@@ -289,7 +293,7 @@ function intercept(on, why) {
 	if (!on)
 		net.down();
 	net.flush_dns();
-	log('LAN traffic: %s%s', on ? vpn.reserve ? 'rules only' : 'VPN' : spare ? 'fallback via ' + spare : blocked ? 'blocked' : 'direct', why ? ' (' + why + ')' : '');
+	log('LAN traffic: %s%s', on ? vpn.off ? 'VPN is off, its websites are blocked' : vpn.reserve ? 'rules only' : 'VPN' : spare ? 'fallback via ' + spare : blocked ? 'blocked' : 'direct', why ? ' (' + why + ')' : '');
 }
 
 // Снять перехват на время перезапуска ядра. Без ядра сайты не различить,
@@ -425,9 +429,14 @@ prepare = function(path, trial) {
 	let own = filter([ 'aproxy.net', subs.host(st.url) ], (x) => x);
 	if (vpn.temp)
 		server = vpn.temp.name;
-	let reserve = vpn.down && !vpn.no_reserve && rules_on(), fail = reserve ? { direct: 'provider', block: 'block' }[opt.on_fail] ?? 'spare' : null;
+	let off = !opt.enabled, reserve = !off && vpn.down && !vpn.no_reserve && rules_on(), fail = reserve ? { direct: 'provider', block: 'block' }[opt.on_fail] ?? 'spare' : null, rules = filter(opt.rules, (r) => r.enabled);
+	// Выключен: сайты VPN закрыты, всё остальное у провайдера
+	if (off) {
+		fail = 'provider';
+		rules = map(rules, (r) => ({ ...r, action: shut_rule(r) ? 'block' : 'provider' }));
+	}
 	write(RUN + '/prepare.json', sprintf('%J', { sub: path, server, exclude: opt.exclude, resolvers: up.dns, ipv6: up.ipv6, no6: !net.has6(), own: uniq(own),
-		engine: core, rest: opt.rest, rules: filter(opt.rules, (r) => r.enabled), lists: map(opt.lists, (l) => l.name), geo: st.sub?.geo, log: opt.log, fail }));
+		engine: core, rest: off ? 'provider' : opt.rest, rules, lists: map(opt.lists, (l) => l.name), geo: st.sub?.geo, log: opt.log, fail }));
 	let began = clock(true);
 	uloop.process('/usr/bin/ucode', [ SHARE + '/prepare.uc' ], {}, (rc) => {
 		vpn.preparing = false;
@@ -436,9 +445,28 @@ prepare = function(path, trial) {
 		// За это время роутер отвязали или сменили ссылку
 		if (vpn.gen != gen)
 			return kick();
+		// За это время VPN включили или выключили
+		if (vpn.want && off == opt.enabled) {
+			if (trial && !fs.access(NEXT_SUB))
+				fs.rename(path, NEXT_SUB);
+			vpn.reselect = vpn.running;
+			return kick();
+		}
+		// Пока готовился запасной конфиг, сервер ответил: рабочее ядро не трогаем
+		if (reserve && !vpn.down) {
+			fs.unlink(RUN + '/next.json');
+			vpn.reselect = vpn.running;
+			return kick();
+		}
 		if (rc != 0) {
 			log_warn('config for %s rejected, exit code %d%s', core, rc, trial ? ', new subscription' : '');
-			if (trial) {
+			if (off) {
+				// Прежнее ядро ведёт через VPN, а он выключен
+				pause('turned off');
+				xray_stop();
+				error = 'config';
+				vpn.retry_at = time() + 300;
+			} else if (trial) {
 				write(BAD_SUB, read(path));
 				if (!vpn.running || !vpn.up)
 					error = 'config';
@@ -470,6 +498,7 @@ prepare = function(path, trial) {
 		if (same && vpn.running) {
 			fs.unlink(RUN + '/next.json');
 			vpn.reserve = reserve;
+			vpn.off = off;
 			if (trial)
 				accept(path);
 			return;
@@ -482,6 +511,7 @@ prepare = function(path, trial) {
 		fs.rename(RUN + '/next.json', conf(core));
 		vpn.engine = core;
 		vpn.reserve = reserve;
+		vpn.off = off;
 		vpn.trial = trial && fs.access(SUB) && read(SUB) !== read(path);
 		if (trial && !vpn.trial)
 			accept(path);
@@ -760,7 +790,7 @@ function probe() {
 
 // Маршрут для выбранного интерфейса. Ядра не перезапускаются: метка на соединениях стоит всегда
 function via_sync() {
-	let info = vpn.want && vpn.running ? via_info(interfaces(), opt.via) : null, lan = info && length(opt.skip_via) ? lan_devices() : [], key = info ? sprintf('%J', [ info, lan, opt.skip_via ]) : null;
+	let info = opt.enabled && vpn.want && vpn.running ? via_info(interfaces(), opt.via) : null, lan = info && length(opt.skip_via) ? lan_devices() : [], key = info ? sprintf('%J', [ info, lan, opt.skip_via ]) : null;
 	if (key == via.key && (!info || net.via_check(via.ok, info.dev, length(lan) ? opt.skip_via : [])))
 		return;
 	let changed = key != via.key;
@@ -773,7 +803,7 @@ function via_sync() {
 		via.ok = ready;
 		via.fails = 0;
 		via.next = 0;
-		if (opt.via && vpn.running)
+		if (opt.via && opt.enabled && vpn.running)
 			log('direct route: %s', ready ? sprintf('%s (dev %s, gw %s, ipv6 %s)', opt.via, info.dev, info.gw4 ?? 'none', info.v6 ? 'yes' : 'no') : 'uplink, ' + opt.via + ' is down');
 	} else if (info) {
 		log('direct route: %s was restarted, route restored', opt.via);
@@ -1044,7 +1074,7 @@ let soon = false;
 function tick() {
 	block_sync();
 
-	vpn.want = opt.enabled && linked() && sub_ok() && (fs.access(SUB) || vpn.trial || fs.access(NEW_SUB) || fs.access(NEXT_SUB));
+	vpn.want = opt.enabled ? linked() && sub_ok() && (fs.access(SUB) || vpn.trial || fs.access(NEW_SUB) || fs.access(NEXT_SUB)) : shut();
 	if (!vpn.want) {
 		if (vpn.up)
 			intercept(false, 'turned off');
@@ -1055,8 +1085,15 @@ function tick() {
 		via_sync();
 		return;
 	}
+	if (!opt.enabled) {
+		calm();
+		postpone();
+	}
+	// Включили или выключили: ядру нужен другой конфиг
+	if (vpn.running && !vpn.preparing && vpn.off == opt.enabled && time() >= vpn.retry_at)
+		vpn.reselect = true;
 	// Новая подписка ждёт, пока идёт проба или обновление
-	if (!vpn.preparing && !vpn.trial && !updating && fs.access(NEXT_SUB)) {
+	if (opt.enabled && !vpn.preparing && !vpn.trial && !updating && fs.access(NEXT_SUB)) {
 		if (read(NEXT_SUB) === read(SUB))
 			fs.unlink(NEXT_SUB);
 		else {
@@ -1096,6 +1133,8 @@ function tick() {
 	// Запасной конфиг: правила действуют и без серверов
 	if (vpn.down && vpn.reserve && !vpn.up && listening() && error != 'no_internet')
 		intercept(true);
+	if (vpn.off && !opt.enabled && !vpn.up && listening())
+		intercept(true);
 	let lan = lan_devices();
 	if (vpn.up && (!net.check() || length(lan) && sprintf('%J', [ lan, opt.out ]) != vpn.devices)) {
 		vpn.up = false;
@@ -1112,6 +1151,9 @@ function tick() {
 		}
 		prepare(SUB, false);
 	}
+	// Дальше проверки серверов
+	if (vpn.off || !opt.enabled)
+		return;
 	// Серверы недоступны: обновить их адреса и подписку
 	if (vpn.down && vpn.settled && time() >= vpn.heal_at && (!vpn.frozen || length(others())) && !updating) {
 		// Первый раз только узнаём адреса заново, дальше перебираем серверы ещё раз
@@ -1262,7 +1304,7 @@ function start_update() {
 		return { ok: false, error: 'busy' };
 	let d = UPDATE;
 	run('rm', '-rf', d);
-	if (!fs.mkdir(d, 0700) || run('cp', SHARE + '/update.uc', d + '/') != 0 || !write(d + '/job.json', sprintf('%J', { was_up: vpn.up }))) {
+	if (!fs.mkdir(d, 0700) || run('cp', SHARE + '/update.uc', d + '/') != 0 || !write(d + '/job.json', sprintf('%J', { was_up: vpn.up && opt.enabled }))) {
 		log_warn('Xray update: cannot prepare %s, no space in RAM?', d);
 		return { ok: false, error: 'other' };
 	}
@@ -1281,7 +1323,7 @@ function state() {
 		return 'off';
 	if (error == 'no_internet')
 		return 'no_internet';
-	if (vpn.up && !vpn.down)
+	if (vpn.up && !vpn.down && !vpn.reserve && !vpn.off)
 		return 'on';
 	let end = parse_time(st.sub?.expires_at);
 	if (end && end <= time())
@@ -1340,7 +1382,7 @@ start_test = function(kind, names, done) {
 		return { ok: false, error: 'busy' };
 	let list = list_servers(), known = [ ...map(filter(list, (s, i) => i || !s.auto), (s) => s.name), ...(kind == 'speed' ? [ '@direct', '@vpn' ] : []) ];
 	names = length(names) ? filter(names, (n) => n in known) : filter(known, (n) => kind == 'ping');
-	if (!vpn.up)
+	if (!vpn.up || !opt.enabled)
 		names = filter(names, (n) => n != '@vpn');
 	if (!(kind in [ 'ping', 'speed' ]) || !length(names))
 		return { ok: false, error: 'server' };
@@ -1599,9 +1641,11 @@ bus.publish('aproxy-roof', {
 	status: { args: PAGE, call: (req) => req.reply({
 		state: state(), enabled: opt.enabled, linked: linked(), error, blocked: !!blocked && opt.on_fail != 'direct' && (!vpn.up || vpn.reserve) && !spare, spare: vpn.up && !vpn.reserve ? null : spare,
 		// stage: шаг подключения, current: сервер вместо выбранного ('' это автовыбор), rules: VPN не отвечает, но правила действуют
+		// shut: при выключенном VPN сайты его правил закрыты
+		shut: shut(),
 		stage: stage(), current: vpn.temp ? vpn.temp.name ?? '' : null, rules: vpn.up && vpn.reserve,
 		expires_at: st.sub?.expires_at, traffic_left: st.sub?.left, checked: vpn.checked,
-		server: st.server, delay: vpn.up && !vpn.down ? vpn.delay : null, switching: !!vpn.reselect || vpn.preparing, sub_at: st.sub?.at, testing: testing != null, revision: revision(),
+		server: st.server, delay: vpn.up && !vpn.down && !vpn.off ? vpn.delay : null, switching: !!vpn.reselect || vpn.preparing, sub_at: st.sub?.at, testing: testing != null, revision: revision(),
 		version: line(SHARE + '/version'), xray_version: xray_version(), engine: engine(), singbox_version: installed(), via: opt.via, via_ok: via.ok, loading: !!loading || !!core?.wait || !!part?.name, update: st.update, updating: !!updating
 	}) },
 	set_link: { args: { ...PAGE, url: '' }, call: (req) => { req.defer(); set_link(req.args.url, (r) => req.reply(r)); } },
